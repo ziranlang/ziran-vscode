@@ -157,11 +157,11 @@ or beside the workspace folder, then `~/.local/bin/ziran`, then `PATH`.
 
 ## Kryon preview
 
-Open an example source such as `examples/button/button.zi` in a Kryon app with
-`ziran.toml` (or legacy `kryon.toml`), then click **Run Kryon** in the status
+Open the full Kryon project folder, then an authored view such as
+`examples/button/button.tsx` in an app with `ziran.toml`. Click **Run Kryon** in the status
 bar, **Run Kryon Preview** above the source, or **Kryon: Preview** in the
-Command Palette. The nearest app manifest selects the entry; no `app.zi`
-filename is required.
+Command Palette. The nearest app manifest selects its declared TSX entry.
+Native state and platform logic can remain in imported `.zi` modules.
 
 The preview builds through `build-queue -- kryon build --profile PROFILE` and
 embeds the generated HTML, JavaScript, WebAssembly and packaged assets in an
@@ -169,18 +169,18 @@ isolated interactive frame. It selects `portable_web`, then `web`, then another
 canvas profile. Set `ziran.previewProfile` to choose a canvas profile
 explicitly and `ziran.kryonCommand` to select the launcher, which uses the
 project's package toolchain and local overrides. Saving sources, or changing
-app manifests, overrides or locks, rebuilds the preview; generated build files
-are excluded to prevent rebuild loops. **Run again** rebuilds on demand. Build
-errors appear below the preview; fixing and saving the source restores it.
+app manifests, overrides or locks, does not compile or rebuild the preview.
+**Run again** rebuilds on demand. Build errors appear below the preview; after
+fixing the source, run the preview again to refresh it.
 Preview builds cannot inherit the desktop display. Under the live window the
 preview shows the same **Targets** as the Run pane for the previewed source, or
 the project's entry when it was opened from a folder.
 
 ### Kryon programs
 
-A `.zi` file that imports `kryon/app` and declares `main`, such as Kryon's
-`examples/window.zi`, is a program that opens its own window. Running it, with
-▶, **▶ Run** or **Kryon: Preview**, opens the preview instead of the Run pane,
+An authored TSX program that imports `kryon/app` and exports `main`, such as
+Kryon's `examples/window.tsx`, opens its own window through the public JSX API.
+Running it with ▶, **▶ Run** or **Kryon: Preview** opens the preview instead of the Run pane,
 and the program's real interface runs live inside the frame. The extension
 keeps a private project for the file in its own storage, with one canvas
 profile, and the Kryon tool builds the program's `main` for the page.
@@ -199,15 +199,16 @@ Kryon's canvas player around the bundle, which lowers it to Wasm in the page
 and runs its `main` with the page's canvas as its window. There is no fallback
 to C, a player or the portable engine: a capability no registered library
 provides, or a program that cannot run, shows the tool's named gap in the
-pane. The preview follows the active `.zi` editor, and its live frame has no
-padding and a transparent page over the editor's background.
+pane. The preview follows the active native source editor, including `.tsx`,
+and its live frame has no padding and a transparent page over the editor's
+background.
 
 The portable Run pane does not run such a program: the portable runtime has no
 window host, so `App.Run` would return its failure status and the pane would
 print that result, `1`, as the program's value. It is `main`'s return value,
 not output, and in a C-generated executable the same integer is the process
 exit status. The preview's targets show the program's own code first: for
-`window.zi`, the C view opens `window.c`, not the Kryon modules the build also
+`window.tsx`, the C view opens `window.c`, not the Kryon modules the build also
 writes. Every other generated file, such as Kryon, the standard library and
 runtime support, is listed under **Dependencies** and is read, compiled to
 assembly or inspected only when you pick it. A target that cannot build the
@@ -263,7 +264,7 @@ retain their own directory as the module root.
 |---|---|
 | `ZIRAN_PREVIEW_PROJECT=DIR` + `ZIRAN_PREVIEW_ENTRY=FILE` | real app build for `test:preview` / generated-code Preview via `test:run`; needs installed VSCode, `build-queue` and the project toolchain on PATH |
 | `ZIRAN_PREVIEW_FIXTURE=1` | disposable real Button app with canonical Kryon/compiler overrides; compiles saved edits, verifies a malformed-source error, repairs it, checks restored interactive pixels; maintained examples are never edited |
-| `ZIRAN_PREVIEW_WINDOW=1` + `ZIRAN_RUN_TEST=1` (+ project/entry at a Kryon checkout, `examples/window.zi`) | Run opens the live embedded canvas; **Open in window** starts exactly one native executable, builds no C, shows one 320x160 window titled "Window", `window.c` first in targets, Kryon modules under Dependencies and Native's Assembly of the linked executable |
+| `ZIRAN_PREVIEW_WINDOW=1` + `ZIRAN_RUN_TEST=1` (+ project/entry at a Kryon checkout, `examples/window.tsx`) | Run opens the live embedded canvas; **Open in window** starts exactly one native executable, builds no C, shows one 320x160 window titled "Window", `window.c` first in targets, Kryon modules under Dependencies and Native's Assembly of the linked executable |
 | `ZIRAN_HOST_PATH=DIR` | registry holding Kryon's `.library` file (alternative to `make install-user`) |
 | `ZIRAN_PREVIEW_COMMAND=CMD` | points the editor at another `ziran` command and the tools beside it |
 | `ZIRAN_PREVIEW_WORKSPACE=DIR` | parent folder for workspace-nesting tests; reads the real source without saving edits and verifies its C and Go views in a private VSCode window |

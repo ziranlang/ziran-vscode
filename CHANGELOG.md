@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document authored TSX application entries, explicit preview refreshes and
+  the current package manifest route.
+
 - Register the preview fixture entry directory as a module root so target
   verification uses the same stable module names as declared packages.
 
