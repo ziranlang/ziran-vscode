@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Register the preview fixture entry directory as a module root so target
+  verification uses the same stable module names as declared packages.
+
 - Generate checked TypeScript bindings on explicit native TS/TSX Check, Run
   and Preview actions, and discard cached mappings after generation fails.
 

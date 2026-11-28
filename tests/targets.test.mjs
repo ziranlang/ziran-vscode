@@ -97,7 +97,7 @@ test('real package builds expose each target, portable execution, IR and module 
   try {
     const source = path.join(directory, 'apps/screen/hello.zi');
     await fs.mkdir(path.dirname(source), { recursive: true }); await fs.mkdir(path.join(directory, 'src'));
-    await fs.writeFile(path.join(directory, 'ziran.toml'), '[package]\nname="preview_test"\nentry="apps/screen/hello.zi"\nmodule_roots=["src"]\n' +
+    await fs.writeFile(path.join(directory, 'ziran.toml'), '[package]\nname="preview_test"\nentry="apps/screen/hello.zi"\nmodule_roots=["src", "apps/screen"]\n' +
       '[toolchain]\ngit="https://github.com/ziranlang/ziran.git"\nref="master"\n');
     await fs.writeFile(path.join(directory, 'ziran.local.toml'),
       `[overrides]\nziran=${JSON.stringify(path.resolve('../ziran'))}\n`);
