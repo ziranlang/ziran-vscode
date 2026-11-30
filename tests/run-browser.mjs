@@ -12,21 +12,31 @@ const repo = path.resolve(import.meta.dirname, '..');
 const runtime = await fs.mkdtemp(path.join(import.meta.dirname, '.runtime-run-'));
 const real = Boolean(process.env.ZIRAN_PREVIEW_PROJECT);
 const project = process.env.ZIRAN_PREVIEW_PROJECT || path.join(runtime, 'hello');
-const entry = process.env.ZIRAN_PREVIEW_ENTRY || 'hello.zi';
+const typescript = process.env.ZIRAN_RUN_TYPESCRIPT === '1';
+const entry = process.env.ZIRAN_PREVIEW_ENTRY || (typescript ? 'src/hello.ts' : 'hello.zi');
 const installed = process.env.ZIRAN_INSTALLED_EXTENSION;
 const nativeOnly = process.env.ZIRAN_RUN_NATIVE === '1';
 let child, browser;
 try {
-  if (nativeOnly) {
-    assert.ok(real, 'Native inspection uses an existing project and example');
+  const command = process.env.ZIRAN_PREVIEW_COMMAND || path.resolve(repo, '../ziran/build/bin/ziran');
+  if (nativeOnly || typescript) {
+    if (nativeOnly) assert.ok(real, 'Native inspection uses an existing project and example');
     const user = path.join(runtime, 'profile/User');
     await fs.mkdir(user, { recursive: true });
     await fs.writeFile(path.join(user, 'settings.json'), JSON.stringify({
-      'ziran.command': path.resolve(repo, '../ziran/build/bin/ziran'),
-      'ziran.previewTargets': ['native'],
+      'ziran.command': command,
+      'ziran.previewTargets': typescript ? ['c', 'go', 'wasm', 'native', 'typescript'] : ['native'],
     }));
   }
-  if (!real) {
+  if (typescript && !real) {
+    await fs.mkdir(path.join(project, 'src'), { recursive: true });
+    await fs.writeFile(path.join(project, 'ziran.toml'), '[package]\nname="preview_typescript"\nentry="src/hello.ts"\nmodule_roots=["src"]\n' +
+      '[toolchain]\ngit="https://git.waozi.xyz/ziranlang/ziran.git"\nref="master"\n');
+    await fs.writeFile(path.join(project, 'ziran.local.toml'),
+      `[overrides]\nziran=${JSON.stringify(path.resolve(repo, '../ziran'))}\n`);
+    await fs.writeFile(path.join(project, entry), 'export function main(): s32 { return s32(7); }\n');
+    await promisify(execFile)(command, ['lock'], { cwd: project });
+  } else if (!real) {
     const ziran = path.resolve(repo, '../ziran');
     const hello = path.join(ziran, 'examples/hello.zi');
     const c = path.join(project, 'c');
@@ -77,12 +87,64 @@ try {
   let run;
   for (let attempt = 0; attempt < 600 && !run; attempt++) {
     for (const context of browser.contexts()) for (const page of context.pages()) for (const frame of page.frames()) {
-      if (await frame.locator('#screen').count()) run = frame;
+      if (await frame.locator(typescript ? '#tabs' : '#screen').count()) run = frame;
     }
     if (!run) await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(run, `Ziran Run webview must open: ${errors}`);
-  if (nativeOnly) {
+  if (typescript) {
+    const tab = name => run.locator('#tabs').getByRole('tab', { name, exact: true });
+    const view = name => run.locator('#views [role=tab]').filter({ hasText: new RegExp(`^${name.replaceAll('.', '\\.')} *(?:✕)?$`) });
+    const code = run.locator('#code');
+    const action = name => run.getByRole('button', { name, exact: true });
+    await tab('TypeScript').click({ timeout: 180000 });
+    await view('Source').click();
+    assert.match(await code.textContent(), /function main/);
+    await action('Open in editor').waitFor();
+    await view('Generated .zi').click();
+    if (process.env.ZIRAN_TYPESCRIPT_DIAGNOSTIC) {
+      assert.match(await code.textContent(), new RegExp(process.env.ZIRAN_TYPESCRIPT_DIAGNOSTIC));
+      console.log(`Local VS Code TypeScript test: ${entry} shows authored TS and the converter error at Generated .zi.`);
+    } else {
+      assert.match(await code.textContent(), /main\s*::/);
+      await action('Select for Compare').click();
+      await view('Source').click();
+      await action('Compare with Selected').click();
+      const page = browser.contexts()[0].pages()[0];
+      await page.locator('.monaco-diff-editor').first().waitFor({ timeout: 20000 });
+      await view('ZIR').click();
+      assert.match(await code.textContent(), /module hello/);
+      await view('TypeScript').click();
+      assert.match(await code.textContent(), /function/);
+      await action('Diff against authored TypeScript').waitFor();
+      await action('Open in editor').click();
+      await fs.writeFile(path.join(runtime, 'diagnostics-request'), '');
+      const snapshot = path.join(runtime, 'diagnostics-state');
+      for (let attempt = 0; !await fs.access(snapshot).then(() => true, () => false); attempt++) {
+        assert.ok(attempt < 100, 'Editor did not report the opened file');
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.match(JSON.parse(await fs.readFile(snapshot, 'utf8')).file, /typescript[/\\]hello\.ts$/);
+      await view('Round-trip .zi').click();
+      assert.match(await code.textContent(), /(?:main\s*::|ts2zi\.lower\.type)/);
+      for (const [name, stage] of [['C', 'C'], ['Go', 'Go'], ['Wasm', 'WAT'], ['Native', 'ZX']]) {
+        await tab(name).click({ timeout: 180000 });
+        assert.deepEqual((await run.locator('#views').getByRole('tab').allTextContents()).slice(0, 3),
+          ['Source', 'Generated .zi', 'ZIR']);
+        await view(stage).click();
+        await action('Open in editor').waitFor();
+      }
+      await view('Binary').click();
+      await action('Select for Compare').click();
+      await tab('Wasm').click();
+      await view('Binary').click();
+      await action('Compare with Selected').click();
+      await page.getByRole('tab', { name: /final\.elf ↔ hello\.wasm/ }).waitFor({ timeout: 20000 });
+      console.log(`Local VS Code TypeScript test: ${entry} opened and diffed stages and inspected C, Go, Wasm, Native and TypeScript.`);
+    }
+    assert.equal(await fs.readFile(path.join(runtime, 'activated'), 'utf8'), installed || repo);
+    await fs.writeFile(path.join(runtime, 'done'), '');
+  } else if (nativeOnly) {
     await run.waitForFunction(() => document.querySelector('#screen').textContent === 'Hello, World!\n',
       null, { timeout: 180000 });
     const native = run.locator('#tabs').getByRole('tab', { name: 'Native', exact: true });
@@ -154,7 +216,7 @@ try {
       null, { timeout: 180000 });
     assert.deepEqual(await run.locator('#tabs').getByRole('tab').allTextContents(),
       ['C', 'Go', 'Wasm', 'Native', 'Ziran → C → Ziran', 'Ziran → Go → Ziran']);
-    assert.deepEqual(await run.locator('#targets input').count(), 4);
+    assert.deepEqual(await run.locator('#targets input').count(), 5);
     assert.equal(await run.locator('#caption').count(), 0);
 
     await tab('C').click();

@@ -137,14 +137,16 @@
               "go",
               "wasm",
               "zx",
-              "native"
+              "native",
+              "typescript"
             ],
             "enumDescriptions": [
               "Generated C, the assembly the C compiler emits for it, and the executable",
               "Generated Go, Go's own (Plan 9) assembly, and the executable",
               "WebAssembly text and the .wasm binary",
               "Legacy setting alias for Native; ZX is now a stage within Native, not a separate target",
-              "Direct native lowering of ZX: the whole ELF as assembly and as bytes"
+              "Direct native lowering of ZX: the whole ELF as assembly and as bytes",
+              "TypeScript exported from checked ZIR, then reimported with ts2zi"
             ]
           },
           "uniqueItems": true,

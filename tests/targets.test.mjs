@@ -16,7 +16,7 @@ const view = (result, id) => {
 };
 const magic = async file => [...(await fs.readFile(file.binary.path)).subarray(0, 4)];
 test('target arguments, command discovery and no-main guidance cover every target', async () => {
-  assert.deepEqual(TARGETS.map(target => target.id), ['c', 'go', 'wasm', 'native']);
+  assert.deepEqual(TARGETS.map(target => target.id), ['c', 'go', 'wasm', 'native', 'typescript']);
   assert.deepEqual(DEFAULT_TARGETS, ['c', 'go', 'wasm', 'native']);
   for (const [configured, expected] of [
     [undefined, DEFAULT_TARGETS], [['zx'], ['native']], [['native', 'zx', 'c'], ['c', 'native']], [[], []],

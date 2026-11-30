@@ -3,6 +3,7 @@ const fsSync = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { conversionDiagnostics } = require('./diagnostics.cjs');
 const { parse } = require('@iarna/toml');
 const { manifestPath, projectRoot, runCommand: spawnCommand, safeEnvironment } = require('./preview.cjs');
 const { binaryListing } = require('./disassembly.cjs');
@@ -15,6 +16,7 @@ const TARGETS = [
   { id: 'go', label: 'Go' },
   { id: 'wasm', label: 'Wasm' },
   { id: 'native', label: 'Native' },
+  { id: 'typescript', label: 'TypeScript' },
 ];
 const DEFAULT_TARGETS = ['c', 'go', 'wasm', 'native'];
 
@@ -24,25 +26,31 @@ const DEFAULT_TARGETS = ['c', 'go', 'wasm', 'native'];
 // stages some enabled target shows, so no tab appears without its step and no
 // step runs without a tab.
 const CHAIN = [['source', 'Source'], ['zir', 'ZIR'], ['lowered', 'LIR'], ['optimized', 'Optimized'], ['zx', 'ZX']];
+const IMPORT_STAGE = ['converted', 'Generated .zi'];
+const TYPESCRIPT_STAGES = [['generated', 'TypeScript'], ['reimported', 'Round-trip .zi'], ['rechecked', 'Round-trip ZIR']];
+const typescriptSource = file => /\.tsx?$/.test(file || '') && !file.endsWith('.d.ts');
+const sourceChain = file => typescriptSource(file) ? [CHAIN[0], IMPORT_STAGE, ...CHAIN.slice(1)] : CHAIN;
 const TARGET_STAGES = {
   ...ROUTES,
   c: { shared: 2, own: [['generated', 'C'], ['assembly', 'Assembly'], ['binary', 'Binary']] },
   go: { shared: 2, own: [['generated', 'Go'], ['assembly', 'Assembly'], ['binary', 'Binary']] },
   wasm: { shared: 5, own: [['text', 'WAT'], ['binary', 'Binary']] },
   native: { shared: 5, own: [['assembly', 'Assembly'], ['binary', 'Binary']] },
+  typescript: { shared: 2, own: TYPESCRIPT_STAGES },
 };
 // Source code generators other than the four above stop after ZIR too.
 // Native ends in its PLATFORM's output: Assembly and Binary for a machine
 // format, WAT and Binary for Wasm; the shared chain is the same on all.
-function stagesOf(target, platform = null) {
+function stagesOf(target, platform = null, file = '') {
   const entry = TARGET_STAGES[target] ||
     { shared: 2, own: [['generated', TARGETS.find((item) => item.id === target)?.label || target]] };
   const own = target === 'native' && platform ? platformStages(platform) : entry.own;
-  return [...CHAIN.slice(0, entry.shared), ...own];
+  const depth = entry.shared + (entry.shared && typescriptSource(file) ? 1 : 0);
+  return [...sourceChain(file).slice(0, depth), ...own];
 }
-function chainFor(targets) {
+function chainFor(targets, file = '') {
   const depth = Math.max(2, ...targets.map((target) => (TARGET_STAGES[target] || { shared: 2 }).shared));
-  return CHAIN.slice(0, depth).map(([id]) => id);
+  return sourceChain(file).slice(0, depth + Number(typescriptSource(file))).map(([id]) => id);
 }
 
 // Every external command a build runs is reported to the observer, so tests
@@ -123,6 +131,8 @@ async function ziranTool(command, name, file, folders = [], searchPath = false) 
       return path.join(checkout, 'build', 'bin', name);
     }
   }
+  const installed = path.join(os.homedir(), '.local', 'share', 'ziran', 'bootstrap', 'build', 'bin', name);
+  if (['zi2ts', 'ts2zi'].includes(name) && await executable(installed)) return installed;
   const local = path.join(os.homedir(), '.local', 'bin', name);
   if (await executable(local)) return local;
   if (searchPath) {
@@ -271,14 +281,15 @@ async function modulePaths(file, command, vscode) {
   const base = folder ? folder.uri.fsPath : path.dirname(file);
   const configured = vscode.workspace.getConfiguration('ziran', vscode.Uri.file(file))
     .get('modulePaths', []);
-  const candidates = [commandStd(command), ...configured.map((entry) => resolveModulePath(base, entry))];
+  const project = await packageRoot(file);
+  const candidates = [project ? null : commandStd(command), ...configured.map((entry) => resolveModulePath(base, entry))];
   const paths = [];
   for (const candidate of candidates) {
     const directory = candidate && candidate.replace(/^[A-Za-z_][\w-]*=/, '');
     if (candidate && !paths.includes(candidate) && await exists(directory)) paths.push(candidate);
   }
   // A project resolves packages through its lock and refuses NAME=DIR.
-  if (!(await packageRoot(file))) {
+  if (!project) {
     for (const entry of await packageModulePaths(file, vscode)) {
       if (!paths.includes(entry)) paths.push(entry);
     }
@@ -483,16 +494,19 @@ async function textFiles(directory, file = '') {
   const { mine, dependencies } = file ? splitOwn(names, file, await ownModules(file), (name) => name) :
     { mine: names, dependencies: [] };
   const files = [];
-  for (const name of mine) files.push({ name, text: await readText(path.join(directory, name)) });
+  for (const name of mine) {
+    const open = path.join(directory, name);
+    files.push({ name, open, text: await readText(open) });
+  }
   for (const name of dependencies) {
     const full = path.join(directory, name);
-    files.push(dependencyFile(name, () => readText(full), (await fs.stat(full)).size));
+    files.push({ ...dependencyFile(name, () => readText(full), (await fs.stat(full)).size), open: full });
   }
   return files;
 }
 
 async function binaryFile(file, name = path.basename(file)) {
-  return { name, binary: { path: file, size: (await fs.stat(file)).size } };
+  return { name, open: file, binary: { path: file, size: (await fs.stat(file)).size } };
 }
 
 function view(id, label, files) {
@@ -593,8 +607,11 @@ async function cAssembly(context) {
       `${compilerCommand} failed:\n${problem(result, compilerCommand)}\n`;
   };
   const { mine, dependencies } = splitOwn(sources, context.file, await ownModules(context.file), nameOf);
-  const files = await mapLimit(mine, 4, async (entry) => ({ name: nameOf(entry), text: await compile(entry) }));
-  for (const entry of dependencies) files.push(dependencyFile(nameOf(entry), () => compile(entry)));
+  const files = await mapLimit(mine, 4, async (entry) => ({ name: nameOf(entry),
+    open: path.join(directory, nameOf(entry)), text: await compile(entry) }));
+  for (const entry of dependencies) {
+    files.push({ ...dependencyFile(nameOf(entry), () => compile(entry)), open: path.join(directory, nameOf(entry)) });
+  }
   return view('assembly', 'Assembly', files);
 }
 
@@ -639,17 +656,19 @@ ${compiler}`;
 
 async function buildC(context) {
   const { command, file, output, paths, project, cwd, hasMain, noMain } = context;
+  const pipeline = typescriptSource(file) ? await context.pipeline() : null;
+  if (pipeline && !pipeline.checked) return failedTarget(context, pipeline.message);
   // A Kryon app answers app_context's host_api calls (AppNow, AppService,
   // document and record storage) from a profile player, so a standalone
   // --exe link has no provider for them and only produces linker spew;
   // skip that attempt and name the project's own link path instead.
   const playerLinked = context.kryonApp && hasMain;
   let exe = null;
-  if (hasMain && !playerLinked) exe = await runCommand(command, buildArgs('c', file, output, paths, project, { exe: true, entry: context.entry }), cwd);
+  if (hasMain && !playerLinked) exe = await runCommand(command, buildArgs('c', file, output, paths, project, { exe: true, entry: context.entry }), cwd, pipeline?.environment);
   if (!exe || exe.code !== 0) {
     await cleanDirectory(output);
-    const built = await runCommand(command, buildArgs('c', file, output, paths, project), cwd);
-    if (built.code !== 0) return { ok: false, message: problem(built, 'ziran build'), views: [] };
+    const built = await runCommand(command, buildArgs('c', file, output, paths, project), cwd, pipeline?.environment);
+    if (built.code !== 0) return failedTarget(context, problem(built, 'ziran build'));
   }
   const views = [...await pipelineViews(context), view('generated', 'C', await textFiles(output, file)),
     await cAssembly(context)];
@@ -666,9 +685,11 @@ async function buildC(context) {
 
 async function buildGo(context) {
   const { command, file, output, paths, project, cwd, hasMain, noMain, work } = context;
+  const pipeline = typescriptSource(file) ? await context.pipeline() : null;
+  if (pipeline && !pipeline.checked) return failedTarget(context, pipeline.message);
   const name = moduleName(file);
-  const built = await runCommand(command, buildArgs('go', file, output, paths, project, { exe: hasMain, entry: context.entry }), cwd);
-  if (built.code !== 0) return { ok: false, message: problem(built, 'ziran build'), views: [] };
+  const built = await runCommand(command, buildArgs('go', file, output, paths, project, { exe: hasMain, entry: context.entry }), cwd, pipeline?.environment);
+  if (built.code !== 0) return failedTarget(context, problem(built, 'ziran build'));
   const views = [...await pipelineViews(context), view('generated', 'Go', await textFiles(output, file))];
   if (!(await exists(path.join(output, 'go.mod')))) {
     await fs.writeFile(path.join(output, 'go.mod'), 'module ziranrun\n\ngo 1.21\n');
@@ -688,7 +709,7 @@ async function buildGo(context) {
       failedView('binary', 'Binary', message));
     return { ok: true, message: '', views };
   }
-  views.push(view('assembly', 'Assembly', [{ name: `${name}.s`, text: await readText(listing) }]));
+  views.push(view('assembly', 'Assembly', [{ name: `${name}.s`, open: listing, text: await readText(listing) }]));
   views.push(hasMain && await exists(program) ?
     view('binary', 'Binary', [await binaryFile(program)]) :
     failedView('binary', 'Binary', noMain));
@@ -708,22 +729,30 @@ async function watText(artifact) {
   } finally { module.destroy(); }
 }
 
+async function watFile(artifact) {
+  const open = artifact.replace(/\.wasm$/, '.wat');
+  const text = await watText(artifact);
+  await fs.writeFile(open, text);
+  return { name: path.basename(open), open, text };
+}
+
 async function buildWasm(context) {
   const { command, file, output, paths, project, cwd, hasMain, noMain } = context;
-  if (!hasMain) return { ok: false, message: noMain, views: [] };
+  if (!hasMain) return failedTarget(context, noMain);
+  const pipeline = typescriptSource(file) ? await context.pipeline() : null;
+  if (pipeline && !pipeline.checked) return failedTarget(context, pipeline.message);
   const name = moduleName(file);
   const artifact = path.join(output, `${name}.wasm`);
-  const built = await runCommand(command, buildArgs('wasm', file, artifact, paths, project, { entry: context.entry }), cwd);
+  const built = await runCommand(command, buildArgs('wasm', file, artifact, paths, project, { entry: context.entry }), cwd, pipeline?.environment);
   if (built.code !== 0) {
     const compiler = problem(built, 'ziran build');
     if (context.kryonApp && WASM_SUBSET_GAP.test(compiler)) {
-      return { ok: false, message: kryonWasmMessage(context, compiler), views: [] };
+      return failedTarget(context, kryonWasmMessage(context, compiler));
     }
-    return { ok: false, message: compiler, views: [] };
+    return failedTarget(context, compiler);
   }
-  const text = await watText(artifact);
   return { ok: true, message: '', views: [...await pipelineViews(context),
-    view('text', 'WAT', [{ name: `${name}.wat`, text }]),
+    view('text', 'WAT', [await watFile(artifact)]),
     view('binary', 'Binary', [await binaryFile(artifact)]),
   ] };
 }
@@ -734,7 +763,8 @@ async function checkedProgram(context, directory) {
   const { command, file, paths, project, cwd, hasMain } = context;
   const entry = hasMain ? context.entry : '';
   await fs.rm(directory, { recursive: true, force: true });
-  const saved = await runCommand(command, irArgs(file, paths, directory, project, entry, context.frontend), cwd);
+  const args = irArgs(file, paths, directory, project, entry, context.frontend);
+  const saved = await runCommand(command, args, cwd, context.environment);
   if (saved.code !== 0) throw new Error(`checked IR: ${problem(saved, 'ziran ir')}`);
   const input = path.join(directory, `${moduleName(file)}.zir`);
   if (!(await exists(input))) throw new Error(`checked IR: ziran ir wrote no ${path.basename(input)}`);
@@ -892,14 +922,14 @@ async function sourceView(context, names) {
   const own = await ownModules(file);
   const map = moduleMap(await projectModuleMap(context) || '', context.packageName);
   const roots = await sourceRoots(context);
-  const files = [{ name: path.basename(file), text: await readText(file) }];
+  const files = [{ name: path.basename(file), open: file, text: await readText(file) }];
   const dependencies = [];
   const listed = new Set([path.basename(file)]);
   const addOwn = async (module) => {
     try {
       const resolved = await ownSource(file, module);
       if (!resolved) return;
-      files.push({ name: path.basename(resolved), text: await readText(resolved) });
+      files.push({ name: path.basename(resolved), open: resolved, text: await readText(resolved) });
       listed.add(module);
     } catch {}
   };
@@ -925,7 +955,7 @@ async function sourceView(context, names) {
     listed.add(name);
     let size;
     try { size = (await fs.stat(resolved)).size; } catch {}
-    dependencies.push(dependencyFile(name, () => readText(resolved), size));
+    dependencies.push({ ...dependencyFile(name, () => readText(resolved), size), open: resolved });
   };
   const checked = names.map((name) => name.replace(/\.zir$/, '')).filter((name) => name !== moduleName(file));
   const fallback = checked.length ? null : await importedTargets(file, own);
@@ -943,21 +973,166 @@ async function sourceView(context, names) {
 async function zirView(context, directory, names) {
   const { command, file, cwd, output } = context;
   // The tool of the toolchain that wrote the ZIR, which a project may pin.
-  const tool = await ziranTool(command, 'zi-inspect', file, context.folders);
+  const tool = context.typeScriptTools?.inspect || await ziranTool(command, 'zi-inspect', file, context.folders);
+  const listingOf = name => path.join(output, 'zir', `${name}.txt`);
   const inspect = async (name) => {
-    const listing = path.join(output, 'zir', `${name}.txt`);
+    const listing = listingOf(name);
     const inspected = await runToFile(tool || command, [...(tool ? [] : ['inspect']), path.join(directory, name)], cwd, listing);
     if (inspected.code !== 0) throw new Error(`ZIR listing: ${problem(inspected, 'ziran inspect')}`);
     return readText(listing);
   };
   const { mine, dependencies } = splitOwn(names, file, await ownModules(file), (name) => name);
   const files = [];
-  for (const name of mine) files.push({ name, text: await inspect(name) });
+  for (const name of mine) files.push({ name, open: listingOf(name), zir: path.join(directory, name), text: await inspect(name) });
   for (const name of dependencies) {
-    files.push(dependencyFile(name, () => inspect(name).catch((error) => error.message),
-      (await fs.stat(path.join(directory, name))).size));
+    const open = path.join(directory, name);
+    files.push({ ...dependencyFile(name, () => inspect(name).catch((error) => error.message),
+      (await fs.stat(open)).size), open: listingOf(name), zir: open });
   }
   return view('zir', 'ZIR', files);
+}
+
+async function failedTarget(context, message) {
+  if (!typescriptSource(context.file)) return { ok: false, message, views: [] };
+  const views = await pipelineViews(context);
+  for (const [id, label] of stagesOf(context.target, context.platform, context.file).slice(views.length)) {
+    views.push(failedView(id, label, message));
+  }
+  return { ok: true, message: '', views };
+}
+
+async function typeScriptTools(context) {
+  const { command, file, cwd, folders, project } = context;
+  const pinned = project && process.env.ZIRAN_ARTIFACT_CURRENT_TOOLCHAIN !== '1';
+  let root;
+  if (pinned) {
+    const located = await runCommand(command, ['pkg', 'path', 'ziran'], cwd);
+    if (located.code !== 0) throw new Error(`ts2zi.tool: ${problem(located, 'ziran pkg path ziran')}`);
+    root = located.stdout.trim().split(/\r?\n/).at(-1);
+  }
+  const find = name => pinned ? Promise.resolve(path.join(root, 'build', 'bin', name)) :
+    ziranTool(command, name, file, folders, true);
+  const [converter, checker, api, inspect, lower] = await Promise.all(['ts2zi', 'zi2zir', 'zi-api', 'zi-inspect', 'zi2zx'].map(find));
+  for (const [name, tool] of [['ts2zi', converter], ['zi2zir', checker], ['zi-api', api]]) {
+    if (!tool || !await executable(tool)) {
+      throw new Error(`ts2zi.tool: ${name} was not found in the ${pinned ? 'project’s pinned' : 'selected'} Ziran toolchain`);
+    }
+  }
+  return { converter, checker, api, inspect, lower, std: root ? path.join(root, 'std') : commandStd(api) };
+}
+
+async function typeScriptImport(context, tools, directory, baseline, configuration, environment) {
+  const { file, cwd, paths, frontend = 'zx' } = context;
+  const root = path.dirname(file);
+  const args = ['--out', directory, '--check-tool', tools.checker, '--native-globals', baseline,
+    '--api-tool', tools.api, '--native-target', frontend, '--module-path', root,
+    ...configuration, ...paths.flatMap(modulePath => ['--module-path', modulePath]), file];
+  const result = await runCommand(tools.converter, args, cwd, environment);
+  if (result.code !== 0) {
+    const error = new Error(`ts2zi: ${problem(result, 'ts2zi')}`);
+    error.diagnostics = await conversionDiagnostics(`${result.stderr}\n${result.stdout}`, cwd, file);
+    throw error;
+  }
+  if (!await exists(path.join(directory, 'sources.map'))) throw new Error('ts2zi.output: missing sources.map');
+}
+
+async function prepareTypeScript(context, directory) {
+  const { command, file, cwd, project } = context;
+  const tools = await typeScriptTools(context);
+  const std = process.env.ZIRAN_STD || tools.std;
+  if (!std) throw new Error('ts2zi.native.api: cannot locate the toolchain’s standard library');
+  const declarations = path.join(path.dirname(directory), 'api');
+  const args = ['--typescript', '--out', declarations, '--root', std, path.join(std, 'option.zi')];
+  if (project) args.unshift('api', '--project');
+  const apiTool = project ? command : tools.api;
+  const settings = { ZIRAN_FRONTEND_CACHE: '0', ZIRAN_PROFILE: '' };
+  const result = await runCommand(apiTool, args, cwd, settings);
+  if (result.code !== 0) throw new Error(`ts2zi.native.api: ${problem(result, 'zi-api')}`);
+  if (project) {
+    const map = path.join(cwd, 'build', '.ziran', 'module-map.tsv');
+    settings.ZIRAN_PACKAGE_MAP = path.join(path.dirname(directory), 'module-map.tsv');
+    await fs.copyFile(map, settings.ZIRAN_PACKAGE_MAP);
+  }
+  const config = path.join(cwd, 'tsconfig.json');
+  const configuration = await exists(config) ? ['--project', config] : ['--root', path.dirname(file)];
+  await typeScriptImport(context, tools, directory, path.join(declarations, 'native.d.ts'), configuration, settings);
+  const files = (await textFiles(directory, file)).filter(item => item.name.endsWith('.zi'));
+  if (!files.length) throw new Error('ts2zi.output: missing generated Ziran modules');
+  const lines = (await fs.readFile(path.join(directory, 'sources.map'), 'utf8')).split('\n');
+  const comparisons = [];
+  if (lines[0] === 'ts2zi-sources-v2') {
+    const outputs = new Map(files.map(item => [item.name, item.open]));
+    for (let i = 1; i + 2 < lines.length; i += 3) {
+      const left = Buffer.from(lines[i], 'hex').toString('utf8');
+      const name = Buffer.from(lines[i + 1], 'hex').toString('utf8');
+      if (path.isAbsolute(left) && outputs.has(name)) {
+        comparisons.push({ name, left, right: outputs.get(name), label: 'Diff against authored TypeScript' });
+      }
+    }
+  }
+  return { directory, tools, view: { ...view(...IMPORT_STAGE, files), comparisons } };
+}
+
+function compareFiles(current, previous, label, kind, command) {
+  const fileOf = item => kind === 'ZIR' ? item.zir : item.open;
+  const before = new Map(previous.map(item => [item.name, fileOf(item)]));
+  current.comparisons = current.files.filter(item => fileOf(item) && before.get(item.name)).map(item => ({
+    name: item.name, left: before.get(item.name), right: fileOf(item), label, kind, command,
+  }));
+}
+
+async function buildTypeScript(context) {
+  const { command, file, folders, output, hasMain, noMain } = context;
+  const pipeline = await context.pipeline();
+  const views = await pipelineViews(context);
+  const sharedCount = views.length;
+  const finish = message => {
+    for (const stage of TYPESCRIPT_STAGES.slice(views.length - sharedCount)) {
+      views.push(failedView(...stage, message));
+    }
+    return { ok: true, message: '', views };
+  };
+  if (!pipeline.checked) return finish(pipeline.message);
+  if (!hasMain) return finish(noMain);
+  const exporter = await ziranTool(command, 'zi2ts', file, folders, true);
+  if (!exporter) return finish(missingTools(['zi2ts']));
+  const source = path.join(output, `${moduleName(file)}.ts`);
+  const { input, entry } = pipeline.checked;
+  try {
+    await toolStep(exporter, 'zi2ts', 'TypeScript export', ['--root', path.dirname(input), '--entry', entry, '-o', source, input], output);
+    const generated = view(...TYPESCRIPT_STAGES[0], [{ name: path.basename(source), open: source, text: await readText(source) }]);
+    if (typescriptSource(file)) generated.comparisons = [{ name: path.basename(source), left: file, right: source,
+      label: 'Diff against authored TypeScript' }];
+    views.push(generated);
+
+    const imported = path.join(output, 'reimported');
+    const roundTrip = { ...context, file: source, command: path.join(path.dirname(exporter), 'ziran'), cwd: output,
+      project: false, paths: [], frontend: 'zx' };
+    const result = await prepareTypeScript(roundTrip, imported);
+    const reimported = view(...TYPESCRIPT_STAGES[1], result.view.files);
+    const previous = views.find(item => item.id === (typescriptSource(file) ? 'converted' : 'source'));
+    compareFiles(reimported, previous.files, 'Diff against original Ziran');
+    views.push(reimported);
+
+    const directory = path.join(output, 'rechecked');
+    const returnedEntry = result.view.files.find(item => moduleName(item.name) === moduleName(source));
+    const entrySource = returnedEntry ? await readText(returnedEntry.open) : '';
+    const newEntry = programEntry(entrySource);
+    roundTrip.hasMain = Boolean(newEntry);
+    roundTrip.entry = newEntry ? `${moduleName(source)}:${newEntry.name}` : '';
+    roundTrip.typeScriptTools = result.tools;
+    roundTrip.environment = { ZIRAN_CONVERTED_SOURCES: path.join(imported, 'sources.map') };
+    const checked = await checkedProgram(roundTrip, directory);
+    const rechecked = { ...await zirView(roundTrip, directory, checked.names), id: TYPESCRIPT_STAGES[2][0] };
+    compareFiles(rechecked, views.find(item => item.id === 'zir').files, 'Diff against original ZIR', 'ZIR', roundTrip.command);
+    views.push(rechecked);
+    return finish('');
+  } catch (error) {
+    const result = finish(error.message);
+    const failed = result.views.find(item => !item.ok && TYPESCRIPT_STAGES.some(([id]) => id === item.id));
+    if (failed && error.diagnostics) failed.diagnostics = error.diagnostics;
+    return result;
+  }
 }
 
 // The stages every target shares, built once for all enabled targets:
@@ -967,42 +1142,58 @@ async function buildPipeline(context) {
   const { file, output, hasMain, noMain } = context;
   const wanted = context.stages;
   const views = [];
+  let checked, environment;
   const finish = (message, zx = null) => {
-    for (const id of wanted.slice(views.length)) views.push(failedView(id, CHAIN.find(([item]) => item === id)[1], message));
-    return { views, zx, message };
+    for (const id of wanted.slice(views.length)) {
+      views.push(failedView(id, sourceChain(file).find(([item]) => item === id)[1], message));
+    }
+    return { views, zx, message, checked, environment };
   };
   const at = (name) => path.join(output, name);
-  let checked;
-  try {
-    await cleanDirectory(output, []);
-    checked = await checkedProgram(context, at('checked'));
-  } catch (error) {
+  await cleanDirectory(output, []);
+  if (typescriptSource(file)) {
     views.push(await sourceView(context, []));
+    try {
+      const prepared = await prepareTypeScript(context, at('generated'));
+      environment = { ZIRAN_CONVERTED_SOURCES: path.join(prepared.directory, 'sources.map') };
+      context.typeScriptTools = prepared.tools;
+      views.push(prepared.view);
+    } catch (error) {
+      const failed = failedView(...IMPORT_STAGE, error.message);
+      if (error.diagnostics) failed.diagnostics = error.diagnostics;
+      views.push(failed);
+      return finish(`Generated .zi: ${error.message}`);
+    }
+  }
+  try {
+    checked = await checkedProgram({ ...context, environment }, at('checked'));
+  } catch (error) {
+    if (!views.length) views.push(await sourceView(context, []));
     return finish(error.message);
   }
-  views.push(await sourceView(context, checked.names));
+  views[0] = await sourceView(context, checked.names);
   try { views.push(await zirView(context, path.dirname(checked.input), checked.names)); }
   catch (error) { return finish(error.message); }
-  if (!wanted.includes('lowered')) return { views, zx: null, message: '' };
+  if (!wanted.includes('lowered')) return finish('');
   if (!hasMain) return finish(noMain);
-  const { zi2zx } = await nativeTools(context.command, file, context.folders);
+  const zi2zx = context.typeScriptTools?.lower || (await nativeTools(context.command, file, context.folders)).zi2zx;
   if (!zi2zx) return finish(missingTools(['zi2zx']));
   try {
     const args = ['--root', path.dirname(checked.input), '--entry', checked.entry];
     const zx = at('final.zx');
     await toolStep(zi2zx, 'zi2zx', 'lowered instruction listing', [...args,
       '--emit', 'lir', '-o', at('lowered.lir'), checked.input], output);
-    views.push(view('lowered', 'LIR', [{ name: 'lowered.lir', text: await readText(at('lowered.lir')) }]));
+    views.push(view('lowered', 'LIR', [{ name: 'lowered.lir', open: at('lowered.lir'), text: await readText(at('lowered.lir')) }]));
     await toolStep(zi2zx, 'zi2zx', 'optimization counters', [...args, '--opt',
       '--emit', 'opt-report', '-o', at('optimization.json'), checked.input], output);
     await toolStep(zi2zx, 'zi2zx', 'linked ZX instructions', [...args, '--emit', 'zx', '-o', zx, checked.input], output);
     await toolStep(zi2zx, 'zi2zx', 'verified ZX instruction listing',
       ['--emit', 'lir', '-o', at('optimized.lir'), zx], output);
     views.push(view('optimized', 'Optimized', [
-      { name: 'optimized.lir', text: await readText(at('optimized.lir')) },
-      { name: 'optimization.json', text: await readText(at('optimization.json')) }]));
+      { name: 'optimized.lir', open: at('optimized.lir'), text: await readText(at('optimized.lir')) },
+      { name: 'optimization.json', open: at('optimization.json'), text: await readText(at('optimization.json')) }]));
     views.push(view('zx', 'ZX', [await binaryFile(zx)]));
-    return { views, zx, message: '' };
+    return finish('', zx);
   } catch (error) {
     return finish(error.message);
   }
@@ -1011,7 +1202,7 @@ async function buildPipeline(context) {
 // Each target's own copy of the shared stages it shows.
 async function pipelineViews(context) {
   const { views } = await context.pipeline();
-  const shown = stagesOf(context.target).map(([id]) => id);
+  const shown = stagesOf(context.target, null, context.file).map(([id]) => id);
   return views.filter((item) => shown.includes(item.id)).map((item) => ({ ...item, files: item.files.map((file) =>
     file.binary ? { ...file, binary: { ...file.binary } } : { ...file }) }));
 }
@@ -1023,13 +1214,13 @@ async function pipelineViews(context) {
 // shows that gap on its own stages.
 async function buildNative(context) {
   const { command, file, output, hasMain, noMain } = context;
-  if (!hasMain) return { ok: false, message: noMain, views: [] };
+  if (!hasMain) return failedTarget(context, noMain);
   const platform = context.platform || { id: DEFAULT_PLATFORM, label: 'Linux x86-64', arch: 'x86_64', os: 'linux',
     format: 'elf', emit: 'elf', gap: '' };
   const tools = await nativeTools(command, file, context.folders);
   const lowerer = platform.format === 'wasm' ? 'zx2wasm' : 'zx2native';
   const missing = [tools.zi2zx ? '' : 'zi2zx', tools[lowerer] ? '' : lowerer].filter(Boolean);
-  if (missing.length) return { ok: false, message: missingTools(missing), views: [] };
+  if (missing.length) return failedTarget(context, missingTools(missing));
   const views = await pipelineViews(context);
   const own = platformStages(platform);
   const failed = (message) => ({ ok: true, message: '', views: [...views, ...own.map(([id, label]) => failedView(id, label, message))] });
@@ -1040,7 +1231,7 @@ async function buildNative(context) {
     const built = await platformArtifact(platform, zx, output, 'final', tools, runCommand);
     if (built.problem) return failed(built.problem);
     if (platform.format === 'wasm') {
-      views.push(view('text', 'WAT', [{ name: 'final.wat', text: await watText(built.file) }]),
+      views.push(view('text', 'WAT', [await watFile(built.file)]),
         view('binary', 'Binary', [await binaryFile(built.file)]));
       return { ok: true, message: '', views };
     }
@@ -1051,7 +1242,8 @@ async function buildNative(context) {
     const binary = await binaryFile(built.file);
     binary.binary.regions = listing.regions;
     binary.binary.filterLabel = listing.filterLabel;
-    views.push(view('assembly', 'Assembly', [{ name: 'final.disasm', text: cut(listing.text, built.file),
+    await fs.writeFile(at('final.disasm'), listing.text);
+    views.push(view('assembly', 'Assembly', [{ name: 'final.disasm', open: at('final.disasm'), text: cut(listing.text, built.file),
       filtered: cut(listing.program, built.file), filterLabel: listing.filterLabel }]),
     view('binary', 'Binary', [binary]));
   } catch (error) {
@@ -1070,7 +1262,7 @@ async function buildSource(context, target) {
     view('generated', label, await textFiles(output, file))] };
 }
 
-const BUILDERS = { c: buildC, go: buildGo, wasm: buildWasm, native: buildNative };
+const BUILDERS = { c: buildC, go: buildGo, wasm: buildWasm, native: buildNative, typescript: buildTypeScript };
 
 async function targetContext(command, file, output, paths, options = {}) {
   const project = await packageRoot(file);
@@ -1098,7 +1290,7 @@ function startPipeline(command, file, directory, paths, options = {}) {
     if (!pipelines.has(frontend)) {
       const targets = (options.targets || [target]).filter((item) => frontendOf(item) === frontend);
       pipelines.set(frontend, targetContext(command, file, path.join(directory, frontend), paths, options)
-        .then((context) => buildPipeline({ ...context, frontend, stages: chainFor(targets) })));
+        .then((context) => buildPipeline({ ...context, frontend, stages: chainFor(targets, file) })));
     }
     return pipelines.get(frontend);
   };
@@ -1122,7 +1314,7 @@ async function buildTarget(command, target, file, workDirectory, paths, options 
     const result = builder ? await builder(context) : await buildSource(context, target);
     const names = moduleMap(await projectModuleMap(context) || '', context.packageName);
     // The table, not the builder, decides the tabs and their order.
-    const order = stagesOf(target, target === 'native' ? options.platform : null);
+    const order = stagesOf(target, target === 'native' ? options.platform : null, file);
     const views = order.map(([id, label]) => {
       const found = result.views.find((item) => item.id === id);
       return found && { ...found, label, files: found.files.map((file) => {
@@ -1140,5 +1332,5 @@ async function buildTarget(command, target, file, workDirectory, paths, options 
 module.exports = {
   DEFAULT_TARGETS, TARGETS, assemblyArguments, buildArgs, buildTarget, bundleArgs, cCompiler,
   chainFor, commandStd, configuredPlatform, enabledTargets, nativeTools, platformChoice, importedPackages, importingPrograms, irArgs, listFiles, mainLine, programEntry, readText, binaryFile, runCommand, runToFile,
-  modulePaths, noMainMessage, ownModules, packageModulePaths, packageRoot, sourceArgs, splitOwn,
+  modulePaths, noMainMessage, ownModules, packageModulePaths, packageRoot, sourceArgs, splitOwn, typescriptSource,
   observeCommands, stagesOf, startPipeline, ziranCommand, ziranTool };

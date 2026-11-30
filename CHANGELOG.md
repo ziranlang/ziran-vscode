@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Inspect authored TypeScript, `ts2zi` output and checked ZIR before each
+  target. Select the TypeScript target to inspect `zi2ts` output and reimported
+  stages, and open or compare files in the editor.
+
 - Inspect Kryon apps through their own profile bindings: skip the standalone
   C executable link that no profile player exists to satisfy, and report a
   Wasm subset gap as a named error pointing at the project's matching build

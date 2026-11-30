@@ -3,6 +3,7 @@
 // target's own output (Native's from the Platform dropdown), a file tree with texts loaded on request, and
 // a paged hex view. Binaries stay on disk; the webview asks for bytes.
 const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const { binaryRegions } = require('./binary-layout.cjs');
@@ -22,6 +23,7 @@ const HIGHLIGHT_SOURCE = String.raw`
 const KEYWORDS = {
   c: 'auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while bool true false NULL',
   cpp: 'auto break case char const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long namespace new noexcept nullptr operator private protected public return short signed sizeof static static_cast struct switch template this true typedef typename union unsigned using virtual void volatile while bool',
+  ts: 'abstract as async await bigint boolean break case catch class const continue declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface keyof let namespace never new null number of private protected public readonly return satisfies set static string super switch this throw true try type typeof undefined unknown var void while yield',
   go: 'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var true false nil',
   rust: 'as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while',
   py: 'and as assert break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield None True False',
@@ -37,6 +39,7 @@ function languageOf(name) {
   if (/\.(cpp|hpp)$/.test(name)) return 'cpp';
   if (/\.wat$/.test(name)) return 'wat';
   if (/\.(s|disasm|asm)$/.test(name)) return 'asm';
+  if (/\.tsx?$/.test(name)) return 'ts';
   if (/\.go$/.test(name)) return 'go';
   if (/\.rs$/.test(name)) return 'rust';
   if (/\.py$/.test(name)) return 'py';
@@ -578,6 +581,8 @@ const inspector = (() => {
     name.textContent = chosen.name;
     row.append(name);
     if (chosen.action) action(row, 'Open in editor', chosen.action);
+    if (chosen.selectCompare) action(row, 'Select for Compare', chosen.selectCompare);
+    if (chosen.compare && state.compareSelected) action(row, 'Compare with Selected', chosen.compare);
     for (const diff of current.comparisons || []) {
       if (diff.name === chosen.name) action(row, diff.label, diff.key);
     }
@@ -624,6 +629,29 @@ const inspector = (() => {
   };
 })();
 `;
+
+async function comparisonFile(artifact) {
+  await artifact.load?.();
+  if (!artifact.binary) return artifact.file;
+  const listing = `${artifact.file}.hex.txt`;
+  const output = await fs.open(listing, 'w');
+  try {
+    let offset = 0;
+    for await (const chunk of createReadStream(artifact.file)) {
+      let text = '';
+      for (let i = 0; i < chunk.length; i += 16) {
+        const address = (offset + i).toString(16).padStart(8, '0');
+        const bytes = chunk.subarray(i, i + 16).toString('hex').match(/../g).join(' ');
+        text += `${address}  ${bytes}\n`;
+      }
+      await output.writeFile(text);
+      offset += chunk.length;
+    }
+  } finally {
+    await output.close();
+  }
+  return listing;
+}
 
 class TargetInspector {
   // STATE is the page's posted state, which gains the inspector's fields;
@@ -678,6 +706,8 @@ class TargetInspector {
     this.generation++;
     this.state.generation = this.generation;
     this.actions.clear();
+    this.compareFrom = null;
+    this.state.compareSelected = false;
     this.binaries = new Map();
     this.texts = new Map();
   }
@@ -690,10 +720,22 @@ class TargetInspector {
   }
 
   // Binaries reach the webview as a key, their size and their regions.
-  async registerResult(result) {
+  async registerResult(result, command) {
     for (const item of result.views || []) {
-      item.files = (item.files || []).map((file) => typeof file.load === 'function' ?
-        this.lazyFile(result.id, item.id, file) : file);
+      item.comparisons = (item.comparisons || []).map(diff => ({ name: diff.name, label: diff.label,
+        key: this.stageAction({ diff, command }) }));
+      item.diagnostics = (item.diagnostics || []).map(diagnostic => ({ ...diagnostic,
+        key: diagnostic.file && diagnostic.line > 0 && this.stageAction({ diagnostic }) }));
+      item.files = (item.files || []).map(({ open, zir, ...file }) => {
+        const registered = typeof file.load === 'function' ? this.lazyFile(result.id, item.id, file) : file;
+        if (open) {
+          const artifact = { file: open, name: file.name, binary: Boolean(file.binary), load: file.load };
+          registered.action = this.stageAction({ open, load: file.load });
+          registered.selectCompare = this.stageAction({ artifact, select: true });
+          registered.compare = this.stageAction({ artifact });
+        }
+        return registered;
+      });
       for (const file of item.files) {
         // Ziran source is colored by the extension's grammar.
         const html = await highlightedFile(file.name, file.text);
@@ -722,13 +764,8 @@ class TargetInspector {
         for (const view of result.views) {
           if (view.pending || view.blocked) { views.push({ ...view }); continue; }
           if (!registered.has(view.id)) {
-            const item = { ...view, files: view.files.map(file => {
-              const { open, ...rest } = file;
-              return { ...rest, action: open && this.stageAction({ open }) };
-            }), comparisons: (view.comparisons || []).map(diff => ({ ...diff, key: this.stageAction({ diff, command }) })),
-            diagnostics: (view.diagnostics || []).map(diagnostic => ({ ...diagnostic,
-              key: diagnostic.file && diagnostic.line > 0 && this.stageAction({ diagnostic }) })) };
-            await this.registerResult({ id: result.id, views: [item] });
+            const item = { ...view };
+            await this.registerResult({ id: result.id, views: [item] }, command);
             registered.set(view.id, item);
           }
           views.push(registered.get(view.id));
@@ -760,8 +797,21 @@ class TargetInspector {
       const item = action.diagnostic;
       const document = await workspace.openTextDocument(Uri.file(item.file));
       await window.showTextDocument(document, { selection: diagnosticRange(this.vscode, item, document.getText()) });
+    } else if (action.artifact && action.select) {
+      this.compareFrom = action.artifact;
+      this.state.compareSelected = true;
+      this.post();
+    } else if (action.artifact) {
+      const left = this.compareFrom;
+      if (!left) return;
+      const right = action.artifact;
+      const first = await comparisonFile(left);
+      const second = left.file === right.file ? first : await comparisonFile(right);
+      await commands.executeCommand('vscode.diff', Uri.file(first), Uri.file(second), `${left.name} ↔ ${right.name}`,
+        { viewColumn: this.vscode.ViewColumn.One });
     } else if (action.open) {
-      await commands.executeCommand('vscode.open', Uri.file(action.open));
+      await action.load?.();
+      await commands.executeCommand('vscode.open', Uri.file(action.open), { viewColumn: this.vscode.ViewColumn.One });
     } else {
       const { diff, command } = action;
       let { left, right } = diff;
@@ -773,7 +823,8 @@ class TargetInspector {
         };
         [left, right] = await Promise.all([compare(left), compare(right)]);
       }
-      await commands.executeCommand('vscode.diff', Uri.file(left), Uri.file(right), `${diff.name} · ${diff.label}`);
+      await commands.executeCommand('vscode.diff', Uri.file(left), Uri.file(right), `${diff.name} · ${diff.label}`,
+        { viewColumn: this.vscode.ViewColumn.One });
     }
   }
 
@@ -813,7 +864,7 @@ class TargetInspector {
         await Promise.all(native.map(async target => {
           const result = await buildTarget(command, target, file, work, paths, { ...options, platform, pipeline });
           if (!current()) return;
-          await publish(await this.registerResult(result));
+          await publish(await this.registerResult(result, command));
         }));
       };
       await Promise.all([inspectNative(),

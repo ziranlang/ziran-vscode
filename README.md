@@ -57,6 +57,13 @@ WebAssembly and Native share the portable frontend. Source and ZIR therefore
 show the dependencies selected for that code generator. A single file tree
 groups every file into Project and Packages, with the entry module open first.
 File contents load when opened; folder state and the selected file are remembered.
+For native `.ts` and `.tsx` projects, **Generated .zi** shows the `ts2zi`
+output between the authored source and checked ZIR. Enable **TypeScript** under
+**Targets** to export checked ZIR with `zi2ts` and inspect the reimported source
+and checked ZIR. A converter error appears on the stage that stopped. The
+project’s pinned toolchain needs `ts2zi` to produce the intermediate files.
+Use **Open in editor**, or select a file for comparison and switch to another
+stage to diff it there.
 Ziran source is colored with this extension's grammar; the other tabs use
 light highlighting in the editor's theme.
 
