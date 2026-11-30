@@ -2,9 +2,6 @@
 
 ## Unreleased
 
-- Run packages that need their application's host through the workspace task
-  named in `ziran.runTasks`.
-
 - Document authored TSX application entries, explicit preview refreshes and
   the current package manifest route.
 

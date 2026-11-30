@@ -164,14 +164,6 @@
           },
           "description": "How to reach adb for ARM platforms, tried in order, such as \"adb\" or \"ssh user@host adb\" for a device attached to another machine. The first attached device with the platform's Android ABI runs the program."
         },
-        "ziran.runTasks": {
-          "type": "object",
-          "default": {},
-          "additionalProperties": {
-            "type": "string"
-          },
-          "markdownDescription": "Workspace tasks that run files whose program needs its application's host, by workspace-relative glob, such as `{ \"apps/habits/**\": \"Habits: Build and Run\" }`. Run starts the named task from `.vscode/tasks.json` instead of building the file alone."
-        },
         "ziran.packagePaths": {
           "type": "object",
           "default": {},

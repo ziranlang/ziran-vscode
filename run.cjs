@@ -264,26 +264,6 @@ class RunPreview {
   }
 }
 
-// A program that needs its application's host capabilities runs through the
-// workspace task that builds and starts that host, named in `ziran.runTasks`.
-async function runTask(vscode, document) {
-  const folder = vscode.workspace.getWorkspaceFolder(document.uri);
-  if (!folder) return null;
-  const routes = vscode.workspace.getConfiguration('ziran', document.uri).get('runTasks', {});
-  const route = Object.entries(routes).find(([pattern]) =>
-    vscode.languages.match({ pattern: new vscode.RelativePattern(folder, pattern) }, document) > 0);
-  if (!route) return null;
-  const label = route[1];
-  const tasks = await vscode.tasks.fetchTasks();
-  const task = tasks.find(candidate => candidate.name === label &&
-    candidate.scope?.uri?.fsPath === folder.uri.fsPath);
-  if (!task) {
-    return { problem: `ziran.runTasks runs ${route[0]} with the task "${label}", ` +
-      `but ${folder.name} defines no task with that label in .vscode/tasks.json.` };
-  }
-  return { task };
-}
-
 function activateRun(context, vscode, onBuild = async () => {}) {
   /* One Run pane, showing whichever .zi file has focus. */
   let pane = null;
@@ -311,15 +291,6 @@ function activateRun(context, vscode, onBuild = async () => {}) {
       }
       if (document.isDirty) await document.save();
       const file = document.uri.fsPath;
-      const routed = await runTask(vscode, document);
-      if (routed?.problem) {
-        vscode.window.showErrorMessage(routed.problem);
-        return;
-      }
-      if (routed) {
-        await vscode.tasks.executeTask(routed.task);
-        return;
-      }
       // A Kryon program or project runs live in the Kryon preview.
       if (await previewLocation(file)) {
         await vscode.commands.executeCommand('kryon.preview', document.uri);
