@@ -79,19 +79,29 @@ try {
   assert.ok(preview, `Preview did not build: ${errors}`);
   const activation = await fs.readFile(path.join(runtime,'activated'),'utf8');
   assert.equal(activation,installed || repo);
-  const app = preview.childFrames().find(frame=>frame.url()==='about:srcdoc');
+  await preview.locator('#app[src]').waitFor();
+  const app = await (await preview.locator('#app').elementHandle()).contentFrame();
   assert.ok(app, 'Interactive iframe missing');
+  const saveAndRun = async (source) => {
+    const edit = path.join(runtime, 'edit');
+    await fs.writeFile(edit, source);
+    for (let attempt = 0; await fs.access(edit).then(() => true, () => false); attempt++) {
+      assert.ok(attempt < 300, 'The extension host did not save the edit');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await preview.locator('#run').click();
+  };
   if (!real) {
     await app.locator('button').click();
     assert.equal(await app.locator('button').textContent(),'1');
-    await fs.writeFile(path.join(runtime,'edit'), '<button onclick="this.textContent=Number(this.textContent)+1">8</button>');
+    await saveAndRun('<button onclick="this.textContent=Number(this.textContent)+1">8</button>');
     try { await preview.locator('#app').contentFrame().locator('button').filter({hasText:'8'}).waitFor({timeout:15000}); } catch(error) { console.error('Preview state:', await preview.locator('#status').textContent(), await preview.locator('#build-output').textContent()); throw error; }
     await preview.locator('#app').contentFrame().locator('button').click();
     assert.equal(await preview.locator('#app').contentFrame().locator('button').textContent(),'9');
-    await fs.writeFile(path.join(runtime,'edit'), 'BROKEN');
+    await saveAndRun('BROKEN');
     await preview.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Build or run failed'));
     assert.match(await preview.locator('#build-output').textContent(), /invalid-source/);
-    await fs.writeFile(path.join(runtime,'edit'), '<button>Recovered</button>');
+    await saveAndRun('<button>Recovered</button>');
     await preview.locator('#app').contentFrame().getByRole('button',{name:'Recovered'}).waitFor();
   } else if (windowExample) {
     assert.equal(await preview.locator('#screen').count(), 0,
@@ -246,7 +256,7 @@ try {
     console.log('Real compiled canvas rendered; Button counter changed after pointer click:',pixels);
     if (fixture) {
       const saved = fixture.source.replace('Continue', 'Saved').replace('clicks += 1', 'clicks += 2');
-      await fs.writeFile(path.join(runtime,'edit'), saved);
+      await saveAndRun(saved);
       await preview.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Building'), null, {timeout:180000});
       await preview.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Up to date'), null, {timeout:180000});
       await canvas.waitFor();
@@ -257,10 +267,10 @@ try {
       assert.notEqual(await signature(),before,'Edited source still responds to clicks');
       assert.notEqual(await signature(),after,'Edited source increments by two rather than the original one');
 
-      await fs.writeFile(path.join(runtime,'edit'), 'Frame :: ( -> malformed source');
+      await saveAndRun('Frame :: ( -> malformed source');
       await preview.waitForFunction(() => document.querySelector('#status').textContent.includes('failed'), null, {timeout:180000});
       assert.match(await preview.locator('#build-output').textContent(), /error|button[.]zi|failed/i);
-      await fs.writeFile(path.join(runtime,'edit'), saved.replace('Saved','Recovered'));
+      await saveAndRun(saved.replace('Saved','Recovered'));
       await canvas.waitFor({timeout:180000});
       for (let attempt=0; attempt<600 && await signature()!==before; attempt++) await new Promise(resolve=>setTimeout(resolve,100));
       const repaired = await signature();

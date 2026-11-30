@@ -92,6 +92,47 @@ function standaloneRoot(file, storage) {
   return path.join(storage, 'preview', key);
 }
 
+async function startProjectPreview(storage, key) {
+  const { startPreviewServer } = require('./preview-assets.cjs');
+  const registry = path.join(storage, 'preview-ports');
+  const project = createHash('sha256').update(await fs.realpath(key)).digest('hex');
+  const record = path.join(registry, project);
+  await fs.mkdir(registry, { recursive: true });
+  const saved = await fs.readFile(record, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  const port = saved ? Number(saved) : 0;
+  if (saved && (!Number.isInteger(port) || port < 1024 || port > 65535)) {
+    throw new Error(`Invalid preview port in ${record}. Restore the project's saved port and click Run again.`);
+  }
+  const server = await startPreviewServer(port).catch(error => {
+    const action = port && error.code === 'EADDRINUSE'
+      ? `Free port ${port} by closing the other preview or process using it, then click Run again.`
+      : 'Check that Code can open a loopback listener, then click Run again.';
+    throw new Error(`Could not start the Kryon preview server. ${action}\n${error.message}`);
+  });
+  if (port) return server;
+
+  // An OS-assigned port can be reused after a preview exits. Reserve it in
+  // the profile as well so a different project cannot inherit that origin.
+  const claim = path.join(registry, String(server.port));
+  const pending = path.join(registry, `${project}-${randomBytes(8).toString('hex')}`);
+  try {
+    await fs.writeFile(pending, String(server.port), { flag: 'wx' });
+    await fs.link(pending, claim);
+    try { await fs.link(pending, record); }
+    catch (error) { await fs.unlink(claim); throw error; }
+    return server;
+  } catch (error) {
+    server.close();
+    const action = error.code === 'EEXIST' ? 'Click Run again.' : `Check write access to ${registry}, then click Run again.`;
+    throw new Error(`Could not reserve the Kryon preview origin. ${action}\n${error.message}`);
+  } finally {
+    await fs.unlink(pending).catch(() => {});
+  }
+}
+
 async function writeChanged(file, contents) {
   let current = null;
   try { current = await fs.readFile(file, 'utf8'); } catch {}
@@ -214,11 +255,11 @@ function previewInput(root, file) {
   return nativeSource(file) || ['kryon.toml', 'ziran.toml', 'ziran.local.toml', 'ziran.lock'].includes(path.basename(file));
 }
 
-function previewHtml(nonce) {
+function previewHtml(nonce, origin = "'none'") {
   const { INSPECTOR_MARKUP, INSPECTOR_SCRIPT, INSPECTOR_STYLE } = require('./inspector.cjs');
   return `<!doctype html>
 <html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src data: blob:; frame-src 'self'; img-src data: blob:; font-src data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src data: blob:; frame-src ${origin}; img-src data: blob:; font-src data:;">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style nonce="${nonce}">
   body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 12px; }
@@ -236,15 +277,17 @@ function previewHtml(nonce) {
 ${INSPECTOR_STYLE}
 </style></head><body>
 <header><h1>Kryon Preview</h1><button id="run">Run again</button><button id="open-window" hidden>Open in window</button><span id="status">Starting…</span><span id="window-status"></span></header>
-<div class="window" id="window"><div class="window-bar"><span class="window-dot"></span><span class="window-dot"></span><span class="window-dot"></span><span id="window-title"></span></div><iframe id="app" title="Interactive Kryon preview" sandbox="allow-scripts allow-pointer-lock"></iframe></div>
+<div class="window" id="window"><div class="window-bar"><span class="window-dot"></span><span class="window-dot"></span><span class="window-dot"></span><span id="window-title"></span></div><iframe id="app" title="Interactive Kryon preview" allow="autoplay; clipboard-read; clipboard-write; local-network-access"></iframe></div>
 <pre id="build-output"></pre>
 ${INSPECTOR_MARKUP}
 <script nonce="${nonce}">
   const api = acquireVsCodeApi();
   const byId = (id) => document.getElementById(id);
 ${INSPECTOR_SCRIPT}
-  let currentHtml;
-  window.addEventListener('message', ({ data }) => {
+  let currentUrl;
+  window.addEventListener('message', ({ data, origin }) => {
+    const app = byId('app');
+    if (origin !== window.origin || !data) return;
     if (inspector.receive(data) || data.type !== 'state') return;
     byId('status').textContent = data.status;
     byId('build-output').textContent = [data.status.startsWith('Up to date') ? '' : data.output,
@@ -253,9 +296,10 @@ ${INSPECTOR_SCRIPT}
     byId('open-window').hidden = !data.program;
     byId('open-window').disabled = data.windowBuilding;
     byId('window-status').textContent = data.windowStatus;
-    if (data.html !== currentHtml) {
-      currentHtml = data.html;
-      byId('app').srcdoc = data.html || '';
+    if (data.url !== currentUrl) {
+      currentUrl = data.url;
+      if (currentUrl) app.src = currentUrl;
+      else app.removeAttribute('src');
     }
     byId('code-section').hidden = !data.inspectable;
     inspector.render(data);
@@ -313,7 +357,7 @@ class Preview {
     this.reinspect = false;
     const title = this.source ? sourceStem(this.source) : path.basename(this.root);
     this.state = {
-      type: 'state', project: title, status: 'Starting…', output: '', html: '', inspectable: false,
+      type: 'state', project: title, status: 'Starting…', output: '', url: '', inspectable: false,
       // A single-file program owns main, so it can also run in its own window.
       program: Boolean(location.standalone), windowStatus: '', windowOutput: '', windowBuilding: false,
     };
@@ -350,7 +394,8 @@ class Preview {
       this.windowChild = null;
       this.location = location;
       this.root = standaloneRoot(location.source, this.storage);
-      Object.assign(this.state, { html: '', windowStatus: '', windowOutput: '', windowBuilding: false });
+      this.closeServer();
+      Object.assign(this.state, { url: '', windowStatus: '', windowOutput: '', windowBuilding: false });
     }
     const title = sourceStem(this.source);
     this.panel.title = `Preview: ${title}`;
@@ -365,12 +410,44 @@ class Preview {
     if (this.disposed) return;
     this.disposed = true;
     clearTimeout(this.timer);
+    this.closeServer();
     void stopOwnedProcess(this.windowChild);
     for (const disposable of [...this.disposables, ...this.watchers]) disposable.dispose();
     this.inspector.dispose();
   }
 
   post() { if (!this.disposed) this.panel.webview.postMessage(this.state); }
+
+  closeServer() {
+    const closing = this.server?.then(server => server.close()).catch(() => {});
+    this.server = undefined;
+    return closing;
+  }
+
+  async appUrl(artifact) {
+    const key = this.location.key;
+    const starting = this.server ??= startProjectPreview(this.storage, key);
+    let server;
+    try { server = await starting; }
+    catch (error) {
+      if (this.server === starting) this.server = undefined;
+      throw error;
+    }
+    if (this.disposed || this.location.key !== key) return '';
+    const route = await server.show(artifact);
+    const local = this.vscode.Uri.parse(`http://127.0.0.1:${server.port}${route}`);
+    const url = new URL((await this.vscode.env.asExternalUri(local)).toString());
+    if (this.disposed || this.location.key !== key) return '';
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      throw new Error('Code did not forward the preview to an HTTP address. Check port forwarding and click Run again.');
+    }
+    server.allowHost(url.host);
+    if (this.frameOrigin !== url.origin) {
+      this.frameOrigin = url.origin;
+      this.panel.webview.html = previewHtml(randomBytes(16).toString('hex'), url.origin);
+    }
+    return url.href;
+  }
 
   schedule() {
     if (this.disposed) return;
@@ -477,7 +554,7 @@ class Preview {
     const built = await runCommand(await this.kryonCommand(), ['build', '--profile', page.profile], root);
     if (this.disposed) return;
     if (built.code !== 0) return failed(`${platform.label} page build failed`, (built.stdout + built.stderr).trim());
-    this.state.html = await require('./preview-assets.cjs').previewAssets(page.artifact);
+    this.state.url = await this.appUrl(page.artifact);
     Object.assign(this.state, { windowStatus: `Window open · ${platform.label}`, windowOutput: '', windowBuilding: false });
     this.post();
   }
@@ -539,14 +616,14 @@ class Preview {
       const result = await runCommand(command, ['build', '--profile', build.profile], this.root);
       if (this.disposed) return;
       this.state.output = (result.stdout + result.stderr).trimEnd();
-      this.state.html = result.code === 0 ? await require('./preview-assets.cjs').previewAssets(build.artifact) : '';
+      this.state.url = result.code === 0 ? await this.appUrl(build.artifact) : '';
       this.state.status = result.code === 0 ? 'Up to date' :
         `Build or run failed${result.code === null ? '' : ` (exit ${result.code})`}`;
       this.post();
     } catch (error) {
       this.state.status = 'Preview failed';
       this.state.output = error.message;
-      this.state.html = '';
+      this.state.url = '';
       this.post();
     } finally {
       this.running = false;

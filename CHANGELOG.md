@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run Kryon previews on a persistent per-project browser origin with local
+  storage, IndexedDB and app network access.
+
 - Inspect C, Go and Ziran converter pipelines in Run, including round-trip
   behavior, source and IR comparisons, and navigable converter diagnostics.
 

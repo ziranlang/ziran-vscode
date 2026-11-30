@@ -161,33 +161,38 @@ printf '#!/bin/sh\\necho "$$ $0" >> ${started}\\nexec sleep 60\\n' > "$output"
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
-test('preview assets refresh embedded files and reject paths outside the build', async () => {
-  const { previewAssets } = require('../preview-assets.cjs');
+test('preview serves current build files at relative URLs and keeps requests inside the build', async () => {
+  const { startPreviewServer } = require('../preview-assets.cjs');
   const root = await fs.mkdtemp(path.join(import.meta.dirname, '.runtime-assets-'));
   const artifact = path.join(root, 'app.html');
+  const server = await startPreviewServer();
+  const origin = `http://127.0.0.1:${server.port}`;
   try {
     const loader = '<script async src=app.js></script>';
     await fs.writeFile(artifact, loader);
     await fs.writeFile(path.join(root, 'app.js'), 'globalThis.version=1;');
     await fs.writeFile(path.join(root, 'app.wasm'), Buffer.from([0, 97, 115, 109]));
-    const first = await previewAssets(artifact);
-    assert.doesNotMatch(first, /src=app.js/);
-    assert.match(first, /data:application\/wasm;base64,/);
+    const first = new URL(await server.show(artifact), origin);
+    assert.equal(await (await fetch(first)).text(), loader);
+    const script = new URL('app.js', first);
+    assert.equal(await (await fetch(script)).text(), 'globalThis.version=1;');
+    const wasm = await fetch(new URL('app.wasm', first));
+    assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+    assert.equal(wasm.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(new Uint8Array(await wasm.arrayBuffer()), Uint8Array.of(0, 97, 115, 109));
     await fs.writeFile(path.join(root, 'app.js'), 'globalThis.version=2;');
-    const second = await previewAssets(artifact); assert.notEqual(second, first);
-    await fs.writeFile(path.join(root, 'app.wasm'), Buffer.from([0, 97, 115, 109, 1]));
-    const third = await previewAssets(artifact); assert.notEqual(third, second);
-    await fs.writeFile(path.join(root, 'app.data'), Buffer.from([42]));
-    const fourth = await previewAssets(artifact); assert.notEqual(fourth, third);
-    assert.match(fourth, /data:application\/octet-stream;base64,/);
-    await fs.writeFile(path.join(root, 'app.data'), Buffer.from([43]));
-    assert.notEqual(await previewAssets(artifact), fourth);
+    assert.notEqual(await server.show(artifact), first.pathname + first.search);
+    assert.equal(await (await fetch(script)).text(), 'globalThis.version=2;');
     assert.equal(await fs.readFile(artifact, 'utf8'), loader);
-    for (const source of ['../secret.js', 'https://example.com/script.js', '/absolute.js']) {
-      await fs.writeFile(artifact, `<script src=${source}></script>`);
-      await assert.rejects(previewAssets(artifact), /inside the build directory/);
-    }
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+    assert.equal((await fetch(`${origin}/..%2fpreview.test.mjs`)).status, 403);
+    await fs.symlink(import.meta.filename, path.join(root, 'outside.js'));
+    assert.equal((await fetch(`${origin}/outside.js`)).status, 403);
+    await assert.rejects(server.show(path.join(root, 'outside.js')), /inside its build directory/);
+    await assert.rejects(server.show(path.join(root, 'missing.html')), { code: 'ENOENT' });
+  } finally {
+    await server.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test('Open in window on Wasm runs the program\'s ZX in the page through its zx canvas profile', async () => {
@@ -207,24 +212,30 @@ echo "$*" >> ${built}
 mkdir -p build && printf '<canvas id=canvas></canvas><p>%s</p>' "$3" > "build/window-$3.html"
 `, { mode: 0o755 });
     const wasm = { id: 'wasm32', label: 'Wasm', arch: 'wasm32', os: 'wasm', format: 'wasm', emit: 'wasm', gap: '' };
-    const vscode = { Uri: { file: fsPath => ({ fsPath }) }, workspace: { workspaceFolders: [],
+    const vscode = { Uri: { file: fsPath => ({ fsPath }), parse: href => new URL(href) },
+      env: { asExternalUri: async uri => uri }, workspace: { workspaceFolders: [],
       getConfiguration: () => ({ get: (key, fallback) => key === 'kryonCommand' ? kryon : fallback }) } };
-    Object.assign(preview, { disposed: false, source, root: directory, location: { standalone: false },
+    Object.assign(preview, { disposed: false, source, root: directory, location: { key: directory, standalone: false },
       storage: path.join(directory, 'storage'), vscode, windowChild: null, windowQueue: Promise.resolve(),
-      disposables: [], watchers: [], inspector: { dispose() {}, message: async () => false,
+      panel: { webview: {} }, disposables: [], watchers: [], inspector: { dispose() {}, message: async () => false,
         choosePlatform: async () => ({ platform: wasm, tools: {} }) },
-      state: { program: true, html: '', windowStatus: '', windowOutput: '', windowBuilding: false }, post() {} });
+      state: { program: true, url: '', windowStatus: '', windowOutput: '', windowBuilding: false }, post() {} });
     await preview.openWindow();
     assert.equal(preview.state.windowStatus, 'Window open · Wasm', preview.state.windowOutput);
     assert.equal(await fs.readFile(built, 'utf8'), 'build --profile wasm\n');
-    assert.match(preview.state.html, /<canvas id=canvas><\/canvas><p>wasm<\/p>/);
+    const app = await fetch(preview.state.url);
+    assert.match(await app.text(), /<canvas id=canvas><\/canvas><p>wasm<\/p>/);
+    const origin = new URL(preview.state.url).origin;
+    await preview.closeServer();
+    await preview.openWindow();
+    assert.equal(new URL(preview.state.url).origin, origin);
     assert.equal(preview.windowChild, null, 'no process: the page is the window');
     // A project with no zx canvas profile names what its page needs.
     await fs.writeFile(path.join(directory, 'ziran.toml'), '[package]\nname = "window"\n[tool.kryon.profiles.preview]\nbackend = "canvas"\n');
     await preview.openWindow();
     assert.equal(preview.state.windowStatus, 'No Wasm page');
     assert.match(preview.state.windowOutput, /codegen = "zx"/);
-  } finally { await fs.rm(directory, { recursive: true, force: true }); }
+  } finally { await preview.closeServer(); await fs.rm(directory, { recursive: true, force: true }); }
 });
 
 test('a native build that cannot link a capability shows the named gap and falls back to nothing', async () => {
@@ -258,31 +269,36 @@ test('explicit preview retargeting keeps its window and tabs for the same projec
   const titles = [];
   Object.assign(preview, { disposed: false, source: '/p/a.zi', root: '/p', location: { key: '/p', root: '/p', source: '/p/a.zi', standalone: false },
     storage: '/s', windowChild: null, watchers: [], watch() {}, schedule() { scheduled.push(this.source); },
-    panel: { set title(value) { titles.push(value); } }, state: { project: 'a', html: '<canvas>' } });
+    panel: { set title(value) { titles.push(value); } }, state: { project: 'a', url: 'http://127.0.0.1:39000/app.html' } });
   assert.equal(preview.follow({ key: '/p', root: '/p', source: '/p/b.zi', standalone: false }), true);
   assert.deepEqual([preview.source, preview.state.project, scheduled, titles], ['/p/b.zi', 'b', ['/p/b.zi'], ['Preview: b']]);
-  assert.equal(preview.state.html, '<canvas>', 'the live window stays for the same project');
+  assert.equal(preview.state.url, 'http://127.0.0.1:39000/app.html', 'the live window stays for the same project');
   assert.equal(preview.follow({ key: '/p', root: '/p', source: '/p/b.zi', standalone: false }), false, 'same file: nothing to do');
   assert.equal(preview.follow({ key: '/q', root: '/q', source: '/q/c.zi', standalone: false }), false, 'another project is not this preview');
   // A standalone program moves the whole preview, window included.
   const lone = Object.create(Preview.prototype);
   Object.assign(lone, { disposed: false, source: '/x/a.zi', root: '/s/preview/old', location: { key: '/x/a.zi', source: '/x/a.zi', standalone: true },
     storage: '/s', windowChild: null, watchers: [], watch() { this.watched = true; }, schedule() {},
-    panel: {}, state: { project: 'a', html: '<canvas>', windowStatus: 'Window open' } });
+    panel: {}, state: { project: 'a', url: 'http://127.0.0.1:39000/app.html', windowStatus: 'Window open' } });
   assert.equal(lone.follow({ key: '/y/w.zi', root: null, source: '/y/w.zi', standalone: true }), true);
-  assert.deepEqual([lone.source, lone.location.key, lone.state.html, lone.state.windowStatus],
+  assert.deepEqual([lone.source, lone.location.key, lone.state.url, lone.state.windowStatus],
     ['/y/w.zi', '/y/w.zi', '', '']);
 });
 
 test('the live frame fills its page edge to edge over the editor theme', async () => {
-  const { previewAssets, FRAME_STYLE } = require('../preview-assets.cjs');
+  const { startPreviewServer, FRAME_STYLE } = require('../preview-assets.cjs');
   const directory = await fs.mkdtemp(path.join(import.meta.dirname, '.runtime-frame-'));
+  const server = await startPreviewServer();
   try {
     const artifact = path.join(directory, 'app.html');
     await fs.writeFile(artifact, '<html><head><style>body{background:#f8fafc}</style></head><body><div id=zx-controls></div></body></html>');
-    const html = await previewAssets(artifact);
+    const response = await fetch(`http://127.0.0.1:${server.port}${await server.show(artifact)}`);
+    const html = await response.text();
     assert.ok(html.includes(`<style>${FRAME_STYLE}</style></head>`), 'the frame style follows the page style');
     assert.match(FRAME_STYLE, /body\{[^}]*margin:0[^}]*background:transparent!important/);
     assert.match(FRAME_STYLE, /#zx-controls:empty\{display:none\}#zx-controls:empty\+#canvas-frame\{height:100%\}/);
-  } finally { await fs.rm(directory, { recursive: true, force: true }); }
+  } finally {
+    await server.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
 });

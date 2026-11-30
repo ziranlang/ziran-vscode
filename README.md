@@ -177,9 +177,10 @@ Command Palette. The nearest app manifest selects its declared TSX entry.
 Native state and platform logic can remain in imported `.zi` modules.
 
 The preview builds through `build-queue -- kryon build --profile PROFILE` and
-embeds the generated HTML, JavaScript, WebAssembly and packaged assets in an
-isolated interactive frame. It selects `portable_web`, then `web`, then another
-canvas profile. Set `ziran.previewProfile` to choose a canvas profile
+opens the generated app in the editor's interactive frame. Each project uses
+a persistent loopback browser origin so local storage and IndexedDB survive
+preview reloads and editor restarts. It selects `portable_web`, then `web`, then
+another canvas profile. Set `ziran.previewProfile` to choose a canvas profile
 explicitly and `ziran.kryonCommand` to select the launcher, which uses the
 project's package toolchain and local overrides. Saving sources, or changing
 app manifests, overrides or locks, does not compile or rebuild the preview.
