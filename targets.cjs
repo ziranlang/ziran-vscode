@@ -598,10 +598,54 @@ async function cAssembly(context) {
   return view('assembly', 'Assembly', files);
 }
 
+// A Kryon app links its binary through a profile player, not standalone;
+// name the project's own matching profile in the message.
+function kryonBuildHint(context, want) {
+  const profiles = context.kryonProfiles || {};
+  let names = Object.keys(profiles).filter((name) => want(profiles[name]));
+  if (!names.length) names = Object.keys(profiles);
+  return names.length ? `ziran tool kryon build --profile ${names.join(' or ')}` :
+    'ziran tool kryon build';
+}
+
+function kryonBinaryMessage(context) {
+  const app = context.packageName || 'This project';
+  return `${app} is a Kryon app: app_context's host_api calls (AppNow, AppService,
+` +
+    `document and record storage) are provided by a Kryon profile player, so the C target
+` +
+    `shows generated code and assembly but no standalone binary. Build the linked binary
+` +
+    `through the project's own profile: ${kryonBuildHint(context, (profile) => profile.codegen === 'c99')}.`;
+}
+
+// A plain Wasm build passes no Kryon profile defines; the Wasm subset only
+// links host capabilities, so a native-only external is a named error that
+// points at the project's own web profile.
+const WASM_SUBSET_GAP = /outside the wasm execution subset/;
+
+function kryonWasmMessage(context, compiler) {
+  const app = context.packageName || 'This project';
+  return `The plain Wasm target compiles ${app} without Kryon's profile defines, and this
+` +
+    `build's portable code still reaches a native-only libc external that the Wasm
+` +
+    `subset rejects. ${app} delivers Wasm through its canvas profile:
+` +
+    `${kryonBuildHint(context, (profile) => profile.backend === 'canvas')}.
+
+${compiler}`;
+}
+
 async function buildC(context) {
   const { command, file, output, paths, project, cwd, hasMain, noMain } = context;
+  // A Kryon app answers app_context's host_api calls (AppNow, AppService,
+  // document and record storage) from a profile player, so a standalone
+  // --exe link has no provider for them and only produces linker spew;
+  // skip that attempt and name the project's own link path instead.
+  const playerLinked = context.kryonApp && hasMain;
   let exe = null;
-  if (hasMain) exe = await runCommand(command, buildArgs('c', file, output, paths, project, { exe: true, entry: context.entry }), cwd);
+  if (hasMain && !playerLinked) exe = await runCommand(command, buildArgs('c', file, output, paths, project, { exe: true, entry: context.entry }), cwd);
   if (!exe || exe.code !== 0) {
     await cleanDirectory(output);
     const built = await runCommand(command, buildArgs('c', file, output, paths, project), cwd);
@@ -612,6 +656,8 @@ async function buildC(context) {
   const program = path.join(output, moduleName(file));
   if (exe?.code === 0 && await exists(program)) {
     views.push(view('binary', 'Binary', [await binaryFile(program)]));
+  } else if (playerLinked) {
+    views.push(failedView('binary', 'Binary', kryonBinaryMessage(context)));
   } else {
     views.push(failedView('binary', 'Binary', hasMain ? problem(exe, 'ziran build --exe') : noMain));
   }
@@ -668,7 +714,13 @@ async function buildWasm(context) {
   const name = moduleName(file);
   const artifact = path.join(output, `${name}.wasm`);
   const built = await runCommand(command, buildArgs('wasm', file, artifact, paths, project, { entry: context.entry }), cwd);
-  if (built.code !== 0) return { ok: false, message: problem(built, 'ziran build'), views: [] };
+  if (built.code !== 0) {
+    const compiler = problem(built, 'ziran build');
+    if (context.kryonApp && WASM_SUBSET_GAP.test(compiler)) {
+      return { ok: false, message: kryonWasmMessage(context, compiler), views: [] };
+    }
+    return { ok: false, message: compiler, views: [] };
+  }
   const text = await watText(artifact);
   return { ok: true, message: '', views: [...await pipelineViews(context),
     view('text', 'WAT', [{ name: `${name}.wat`, text }]),
@@ -1028,8 +1080,11 @@ async function targetContext(command, file, output, paths, options = {}) {
   let hasMain = options.hasMain;
   if (hasMain === undefined) hasMain = Boolean(entry);
   const noMain = options.noMain || noMainMessage(file, hasMain ? [] : await importingPrograms(file));
+  const manifest = project ? await readManifest(project) : null;
   return { command, file, output, paths, project: Boolean(project),
-    cwd: project || path.dirname(file), packageName: project && (await readManifest(project))?.package?.name,
+    cwd: project || path.dirname(file), packageName: manifest?.package?.name,
+    kryonApp: manifest?.package?.tool === 'kryon',
+    kryonProfiles: manifest?.tool?.kryon?.profiles || {},
     hasMain, entry, noMain, folders: options.folders || [] };
 }
 

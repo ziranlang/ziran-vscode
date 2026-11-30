@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Inspect Kryon apps through their own profile bindings: skip the standalone
+  C executable link that no profile player exists to satisfy, and report a
+  Wasm subset gap as a named error pointing at the project's matching build
+  profile instead of raw compiler output.
+
 - Run Kryon previews on a persistent per-project browser origin with local
   storage, IndexedDB and app network access.
 
