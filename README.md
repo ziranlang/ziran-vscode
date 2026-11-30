@@ -82,6 +82,12 @@ another platform, and a missing route (no Wine, no device, no Node) is named.
 In the Kryon preview, **Open in window** follows the same choice and runs the
 build the **Binary** tab shows.
 
+A package that only runs inside its application, because the application
+provides its `#foreign` host capabilities, names the task that builds and
+starts that host in `ziran.runTasks`, such as
+`{ "apps/habits/**": "Habits: Build and Run" }`. ▶ on a matching file starts
+that task from `.vscode/tasks.json`; a missing task is reported by name.
+
 ### Assembly and binary views
 
 A machine format's **Assembly** is the whole file. For an ELF: the ELF header,
