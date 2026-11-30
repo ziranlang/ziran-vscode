@@ -19,6 +19,8 @@
   "main": "./extension.cjs",
   "activationEvents": [
     "onLanguage:ziran",
+    "onLanguage:c",
+    "onLanguage:go",
     "onLanguage:typescript",
     "onLanguage:typescriptreact",
     "onCommand:kryon.preview",
@@ -95,7 +97,7 @@
       "editor/title": [
         {
           "command": "ziran.run",
-          "when": "(resourceExtname == .zi || ((resourceExtname == .ts || resourceExtname == .tsx) && ziran.pipelineSource)) && !ziran.kryonProject",
+          "when": "resourceExtname == .c || resourceExtname == .go || ((resourceExtname == .zi || ((resourceExtname == .ts || resourceExtname == .tsx) && ziran.pipelineSource)) && !ziran.kryonProject)",
           "group": "navigation@0"
         },
         {

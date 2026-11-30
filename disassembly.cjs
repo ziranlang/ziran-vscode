@@ -394,5 +394,12 @@ async function binaryListing(file, map, own, work) {
     filterLabel: layout.filterLabel };
 }
 
-module.exports = { architecture, binaryListing, branchTarget, codeObject, decodeSpan, elfListing: binaryListing,
+function disassemblyFile(file, work) {
+  return { name: `${path.basename(file)}.s`, load: async () => {
+    const listing = await binaryListing(file, null, new Set(), work);
+    return listing.text;
+  } };
+}
+
+module.exports = { architecture, binaryListing, branchTarget, codeObject, decodeSpan, disassemblyFile, elfListing: binaryListing,
   instructionLine, llvmObjdumps };

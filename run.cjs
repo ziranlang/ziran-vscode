@@ -4,11 +4,13 @@ const { spawn } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
 const { previewLocation, projectRoot, safeEnvironment } = require('./preview.cjs');
 const { bundleArgs, importingPrograms, mainLine, programEntry, modulePaths, noMainMessage, packageRoot,
-  ziranCommand, ziranTool } = require('./targets.cjs');
+  readText, ziranCommand, ziranTool } = require('./targets.cjs');
 const { sourceStem: moduleName } = require('./module-index.cjs');
 const nativeSource = file => /\.(zi|tsx?)$/.test(file);
 const { INSPECTOR_MARKUP, INSPECTOR_SCRIPT, INSPECTOR_STYLE, TargetInspector } = require('./inspector.cjs');
 const { platformArtifact, runRoute } = require('./platforms.cjs');
+const { foreignLanguage } = require('./conversion-routes.cjs');
+const { diagnosticRange } = require('./diagnostics.cjs');
 
 const RUN_TIMEOUT_MS = 10000;
 
@@ -108,11 +110,14 @@ function workDirectoryFor(file, buildRoot) {
 class RunPreview {
   constructor(file, context, vscode, onBuild = async () => {}) {
     this.onBuild = onBuild;
+    this.diagnostics = vscode.languages.createDiagnosticCollection('ziran-converters');
     this.file = file;
     this.vscode = vscode;
     this.disposed = false;
     this.running = false;
     this.rerun = false;
+    this.openingStage = false;
+    this.revision = 0;
     this.storage = context.globalStorageUri.fsPath;
     this.buildRoot = path.join(context.globalStorageUri.fsPath, 'run',
       `${process.pid}-${randomBytes(6).toString('hex')}`);
@@ -129,6 +134,7 @@ class RunPreview {
     this.panel.webview.html = runHtml(randomBytes(16).toString('hex'));
     this.disposables = [
       this.panel.onDidDispose(() => this.dispose()),
+      this.panel.onDidChangeViewState(() => { if (this.panel.visible) this.post(); }),
       this.panel.webview.onDidReceiveMessage((message) => this.message(message)),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (!event.affectsConfiguration('ziran', vscode.Uri.file(this.file))) return;
@@ -145,12 +151,14 @@ class RunPreview {
   /* The pane follows the focused .zi file: it switches and reruns. */
   retarget(file) {
     if (this.disposed || file === this.file) return;
-    fs.rm(this.workDirectory, { recursive: true, force: true }).catch(() => {});
+    if (!this.running) fs.rm(this.workDirectory, { recursive: true, force: true }).catch(() => {});
+    this.revision++;
     this.file = file;
     this.workDirectory = workDirectoryFor(file, this.buildRoot);
     this.panel.title = `Run: ${path.basename(file)}`;
     Object.assign(this.state, { title: path.basename(file), status: 'Starting…',
       output: '', problems: '', time: '', failed: false, running: true });
+    this.diagnostics.clear();
     this.inspector.retarget(file);
     this.post();
     this.schedule();
@@ -162,6 +170,7 @@ class RunPreview {
     clearTimeout(this.timer);
     for (const disposable of this.disposables) disposable.dispose();
     this.inspector.dispose();
+    this.diagnostics.dispose();
     fs.rm(this.buildRoot, { recursive: true, force: true }).catch(() => {});
   }
 
@@ -176,47 +185,55 @@ class RunPreview {
   async message(message) {
     if (message.type === 'ready') this.post();
     if (message.type === 'run') this.schedule();
-    // A choice that cannot be saved says why instead of being dropped.
+    const opening = message.type === 'stage-action';
+    if (opening) this.openingStage = true;
     try { await this.inspector.message(message); }
     catch (error) { Object.assign(this.state, { problems: error.message, failed: true }); this.post(); }
+    finally { if (opening) this.openingStage = false; }
   }
 
-  async runProgram(command, paths, folders) {
+  async runProgram(command, paths, folders, current = () => true) {
+    const file = this.file;
+    const work = this.workDirectory;
     if (!this.state.hasMain) {
       Object.assign(this.state, { output: '', problems: '', time: '', failed: false,
         status: 'No main to run' });
       return;
     }
-    const bundle = path.join(this.workDirectory, 'program.zx');
-    const project = await packageRoot(this.file);
-    const cwd = project || path.dirname(this.file);
-    const step = bundleStep(command, this.file, paths, bundle, Boolean(project), this.state.entry);
+    const bundle = path.join(work, 'program.zx');
+    const project = await packageRoot(file);
+    const cwd = project || path.dirname(file);
+    const step = bundleStep(command, file, paths, bundle, Boolean(project), this.state.entry);
     const started = Date.now();
     const built = await execute(step.command, step.args, cwd, RUN_TIMEOUT_MS);
-    const fail = (status, problems) => Object.assign(this.state, { output: '', time: '', failed: true, problems, status });
+    if (!current()) return;
+    const fail = (status, problems) => current() && Object.assign(this.state, { output: '', time: '', failed: true, problems, status });
     if (built.code !== 0) {
       let problem = (built.stderr || built.stdout).trim() ||
         (built.code === null ? `Could not start ${command}` : `ziran bundle exited with ${built.code}`);
       if (/(?:unsupported ZIR version|invalid embedded ZIR)/i.test(problem)) {
         const resolved = await commandPath(command, cwd);
-        const zi2zx = await ziranTool(resolved, 'zi2zx', this.file, folders);
+        const zi2zx = await ziranTool(resolved, 'zi2zx', file, folders);
         problem = versionMismatchProblem(problem, resolved, zi2zx);
       }
       return fail('Build failed', problem);
     }
     // The program runs on the selected platform, its own way, or not at all.
     const { platform, tools } = await this.inspector.choosePlatform({ command, folders });
+    if (!current()) return;
     if (!platform) return fail('No platform to run on', 'The toolchain lists no platforms.');
-    this.state.title = `${path.basename(this.file)} · ${platform.label}`;
-    const artifact = await platformArtifact(platform, bundle, this.workDirectory, moduleName(this.file), tools);
+    this.state.title = `${path.basename(file)} · ${platform.label}`;
+    const artifact = await platformArtifact(platform, bundle, work, moduleName(file), tools);
+    if (!current()) return;
     if (artifact.problem) return fail(`No ${platform.label} build`, artifact.problem);
     this.state.status = `Starting on ${platform.label}…`;
     this.post();
-    const adbCommands = this.vscode.workspace.getConfiguration('ziran', this.vscode.Uri.file(this.file))
+    const adbCommands = this.vscode.workspace.getConfiguration('ziran', this.vscode.Uri.file(file))
       .get('adbCommands', ['adb']);
     const route = await runRoute(platform, artifact.file, { storage: this.storage, adbCommands });
     if (route.missing) return fail(`Can't run on ${platform.label}`, route.missing);
     const ran = await execute(route.command, route.args, cwd, RUN_TIMEOUT_MS, route.env);
+    if (!current()) return;
     const failed = ran.code !== 0 || ran.timedOut;
     Object.assign(this.state, {
       output: ran.stdout,
@@ -228,37 +245,84 @@ class RunPreview {
     });
   }
 
+  async publishConversionDiagnostics(file, records, result) {
+    for (const stage of result.views) {
+      for (const item of stage.diagnostics || []) {
+        const target = item.file || file;
+        const text = await readText(target).catch(() => null);
+        const diagnostic = new this.vscode.Diagnostic(diagnosticRange(this.vscode, item.file ? item : {}, text), item.message,
+          item.severity === 'warning' ? this.vscode.DiagnosticSeverity.Warning : this.vscode.DiagnosticSeverity.Error);
+        diagnostic.code = item.code;
+        diagnostic.source = stage.label;
+        if (!records.has(target)) records.set(target, []);
+        records.get(target).push(diagnostic);
+      }
+    }
+    if (this.disposed || this.file !== file) return;
+    for (const [target, diagnostics] of records) this.diagnostics.set(this.vscode.Uri.file(target), diagnostics);
+  }
+
   async run() {
     if (this.disposed) return;
     if (this.running) { this.rerun = true; return; }
     this.running = true;
     Object.assign(this.state, { status: 'Building and running…', running: true, failed: false });
     this.post();
+    const file = this.file;
+    const work = this.workDirectory;
+    const revision = this.revision;
+    const current = () => !this.disposed && this.revision === revision;
     try {
-      await this.onBuild(this.file);
-      const command = await ziranCommand(this.file, this.vscode);
-      const paths = await modulePaths(this.file, command, this.vscode);
-      await fs.mkdir(this.workDirectory, { recursive: true });
-      let source = '';
-      try { source = await fs.readFile(this.file, 'utf8'); } catch {}
-      const declaration = programEntry(source);
-      const entry = declaration ? `${moduleName(this.file)}:${declaration.name}` : '';
-      const hasMain = Boolean(entry);
-      const noMain = hasMain ? '' : noMainMessage(this.file, await importingPrograms(this.file));
-      Object.assign(this.state, { hasMain, entry, noMain });
-      const folders = (this.vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath);
-      const program = this.runProgram(command, paths, folders).then(() => {
-        this.state.running = false;
+      this.diagnostics.clear();
+      const foreign = foreignLanguage(file);
+      if (!foreign) await this.onBuild(file);
+      const command = await ziranCommand(file, this.vscode);
+      const paths = await modulePaths(file, command, this.vscode);
+      const folders = (this.vscode.workspace.workspaceFolders || []).map(folder => folder.uri.fsPath);
+      if (!current()) return;
+      const records = new Map();
+      const results = [];
+      const report = async result => {
+        results.push(result);
+        await this.publishConversionDiagnostics(file, records, result);
+        if (current() && foreign && result.output !== undefined) {
+          this.state.output = result.output;
+          this.post();
+        }
+      };
+      if (foreign) {
+        Object.assign(this.state, { output: '', problems: '', hasMain: true, status: 'Running converter pipelines…' });
         this.post();
-      });
-      await Promise.all([this.inspector.inspect({ command, paths, hasMain, entry, noMain, folders }), program]);
+        await this.inspector.inspect({ command, paths, folders, conversions: true, report });
+        if (!current()) return;
+        const failures = results.filter(result => !result.ok).length;
+        Object.assign(this.state, { failed: failures > 0,
+          status: failures ? `${failures} of ${results.length} pipelines stopped` : `${results.length} pipelines passed` });
+      } else {
+        await fs.mkdir(this.workDirectory, { recursive: true });
+        const declaration = programEntry(await fs.readFile(file, 'utf8'));
+        const entry = declaration ? `${moduleName(file)}:${declaration.name}` : '';
+        const hasMain = Boolean(entry);
+        const noMain = hasMain ? '' : noMainMessage(file, await importingPrograms(file));
+        if (!current()) return;
+        Object.assign(this.state, { hasMain, entry, noMain });
+        const program = this.runProgram(command, paths, folders, current).then(() => {
+          if (!current()) return;
+          this.state.running = false;
+          this.post();
+        });
+        await Promise.all([this.inspector.inspect({ command, paths, hasMain, entry, noMain, folders, conversions: true, report }), program]);
+      }
     } catch (error) {
-      Object.assign(this.state, { status: 'Run failed', problems: error.message, failed: true });
+      if (current()) Object.assign(this.state, { status: 'Run failed', problems: error.message, failed: true });
     } finally {
       this.running = false;
-      Object.assign(this.state, { running: false, codeRunning: false });
-      this.post();
+      if (current()) {
+        Object.assign(this.state, { running: false, codeRunning: false });
+        this.post();
+      }
       if (this.disposed) await fs.rm(this.buildRoot, { recursive: true, force: true }).catch(() => {});
+      else if (!current() && work !== this.workDirectory) await fs.rm(work, { recursive: true, force: true }).catch(() => {});
       if (this.rerun && !this.disposed) { this.rerun = false; this.schedule(); }
     }
   }
@@ -267,8 +331,8 @@ class RunPreview {
 function activateRun(context, vscode, onBuild = async () => {}) {
   /* One Run pane, showing whichever .zi file has focus. */
   let pane = null;
-  const isZiran = (document) => document?.uri.scheme === 'file' &&
-    nativeSource(document.uri.fsPath);
+  const isSource = document => document?.uri.scheme === 'file' &&
+    (nativeSource(document.uri.fsPath) || foreignLanguage(document.uri.fsPath));
   const openPane = (file) => {
     if (pane) {
       pane.retarget(file);
@@ -284,19 +348,31 @@ function activateRun(context, vscode, onBuild = async () => {}) {
     vscode.commands.registerCommand('ziran.run', async (uri) => {
       const document = uri ? await vscode.workspace.openTextDocument(uri) :
         vscode.window.activeTextEditor?.document;
-      if (!document || !nativeSource(document.uri.fsPath) ||
-          (!document.uri.fsPath.endsWith('.zi') && !await packageRoot(document.uri.fsPath))) {
-        vscode.window.showErrorMessage('Open a Ziran .zi or native .ts/.tsx file to run it.');
+      if (!isSource(document) || (nativeSource(document.uri.fsPath) &&
+          !document.uri.fsPath.endsWith('.zi') && !await packageRoot(document.uri.fsPath))) {
+        vscode.window.showErrorMessage('Open a Ziran, C, Go or native TypeScript source file to run it.');
         return;
       }
       if (document.isDirty) await document.save();
       const file = document.uri.fsPath;
       // A Kryon program or project runs live in the Kryon preview.
-      if (await previewLocation(file)) {
+      if (!foreignLanguage(file) && await previewLocation(file)) {
         await vscode.commands.executeCommand('kryon.preview', document.uri);
         return;
       }
       openPane(file);
+    }),
+    vscode.window.onDidChangeActiveTextEditor(async editor => {
+      const document = editor?.document;
+      if (!pane || pane.openingStage || !isSource(document)) return;
+      const opened = pane;
+      const file = document.uri.fsPath;
+      if (file.startsWith(opened.storage + path.sep)) return;
+      if (nativeSource(file) && !file.endsWith('.zi') && !await packageRoot(file)) return;
+      if (pane === opened && vscode.window.activeTextEditor === editor) opened.retarget(file);
+    }),
+    vscode.workspace.onDidSaveTextDocument(document => {
+      if (pane && document.uri.fsPath === pane.file) pane.schedule();
     }),
     vscode.languages.registerCodeLensProvider(['ziran', 'typescript', 'typescriptreact'].map(language => ({ language, scheme: 'file' })), {
       async provideCodeLenses(document) {

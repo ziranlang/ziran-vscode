@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Inspect C, Go and Ziran converter pipelines in Run, including round-trip
+  behavior, source and IR comparisons, and navigable converter diagnostics.
+
 - Document authored TSX application entries, explicit preview refreshes and
   the current package manifest route.
 

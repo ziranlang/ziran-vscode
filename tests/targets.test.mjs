@@ -387,3 +387,117 @@ for (const program of [kryonHello, kryonWindow]) {
     } finally { observeCommands(null); await fs.rm(work, { recursive: true, force: true }); }
   });
 }
+
+const { conversionRoutes } = require('../conversion-routes.cjs');
+const { buildConversion } = require('../conversions.cjs');
+const { runCommand } = require('../targets.cjs');
+const ziranRoot = path.resolve('../ziran');
+const converterTools = ['ziran', 'c2zi', 'c2go', 'go2c', 'go2zi', 'zi2c', 'zi2go', 'zi2zir', 'zi2zx', 'zx2native']
+  .every(tool => existsSync(path.join(ziranRoot, 'build/bin', tool)));
+const compilerPaths = [path.join(ziranRoot, 'std')];
+
+async function gateC(name, field) {
+  const gate = await fs.readFile(path.join(ziranRoot, 'tests/c_roundtrip_cases.zi'), 'utf8');
+  const record = gate.split(`.{name = "${name}", `)[1]?.split('\n        .{name = ')[0];
+  const source = record && new RegExp(`${field} = #string C\\n([\\s\\S]+?)\\nC\\n`).exec(record)?.[1];
+  assert.ok(source, `Missing C gate fixture ${name}`);
+  return `${source}\n`;
+}
+
+async function converterFixture(language, source, output) {
+  const tool = path.join(ziranRoot, 'build/bin', language === 'C' ? 'zi2c' : 'zi2go');
+  const made = await runCommand(tool, ['--root', path.dirname(source), '--module-path', compilerPaths[0],
+    '--entry', 'hello:main', ...(language === 'C' ? ['--emit-main'] : ['--pkg', 'main', '--exe']), '-o', output, source], path.dirname(output));
+  assert.equal(made.code, 0, made.stderr);
+  if (language === 'Go') await fs.writeFile(path.join(output, 'go.mod'), 'module example.com/hello\n\ngo 1.20\n');
+  return path.join(output, language === 'C' ? 'hello.c' : 'hello.go');
+}
+
+test('live converters build all nine routes and close each source and IR loop', { skip: !converterTools }, async (t) => {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ziran-converter-gate-'));
+  t.after(() => fs.rm(work, { recursive: true, force: true }));
+  const hello = path.join(ziranRoot, 'examples/hello.zi');
+  const c = await converterFixture('C', hello, path.join(work, 'c-source'));
+  const go = await converterFixture('Go', hello, path.join(work, 'go-source'));
+  for (const file of [c, go, hello]) {
+    for (const route of conversionRoutes(file)) {
+      const observed = [];
+      observeCommands((tool, args) => observed.push([tool, args]));
+      let result;
+      try {
+        result = await buildConversion(route, compiler, file, path.join(work, route.id), compilerPaths,
+          { entry: file === hello ? 'hello:main' : '' });
+      } finally { observeCommands(null); }
+      const failed = result.views.find(view => !view.ok);
+      assert.equal(result.ok, true, `${route.label} · ${failed?.label}\n${failed?.message}`);
+      assert.deepEqual(result.views.map(({ id, label }) => [id, label]), stagesOf(route.id));
+      assert.ok(result.views.every(view => view.ok && !view.pending && view.files.length));
+      assert.equal(result.output, 'Hello, World!\n');
+      assert.ok(result.views.some(view => view.summary === 'Stdout and exit status match the original binary.'));
+      for (const { tool } of route.steps.filter(step => step.tool !== 'run')) {
+        const executable = tool === 'ziran bundle' ? 'ziran' : tool.split(' ')[0];
+        assert.ok(observed.some(([called]) => called === executable), `${route.id} did not run ${tool}`);
+      }
+      if (!route.id.endsWith('-loop')) continue;
+      for (const expected of ['ZIR matches pass 1.', 'LIR matches pass 1.']) {
+        const compared = result.views.find(view => view.summary === expected);
+        assert.ok(compared?.comparisons.some(diff => diff.label === 'Diff pass 1 ↔ pass 2'), expected);
+      }
+      assert.ok(result.views.some(view => /^(Ziran|Go|C) matches pass 1\.$/.test(view.summary)));
+    }
+  }
+});
+
+test('the C gate argument fixture preserves its nonzero exit status', { skip: !converterTools }, async (t) => {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ziran-converter-args-'));
+  t.after(() => fs.rm(work, { recursive: true, force: true }));
+  const file = path.join(work, 'entry_arguments.c');
+  await fs.writeFile(file, await gateC('entry_arguments', 'handwritten'));
+  const route = conversionRoutes(file).find(route => route.id === 'convert-c-c');
+  const result = await buildConversion(route, compiler, file, path.join(work, route.id), compilerPaths, { args: ['*x', ''] });
+  assert.equal(result.ok, true, result.views.find(view => !view.ok)?.message);
+  const observed = result.views.at(-1).files;
+  assert.equal(observed.find(file => file.name === 'exit status.txt').text, '42');
+  assert.equal(observed.find(file => file.name === 'original exit status.txt').text, '42');
+});
+
+test('conversion of a project C source includes its companion translation unit', { skip: !converterTools }, async (t) => {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ziran-converter-project-'));
+  t.after(() => fs.rm(work, { recursive: true, force: true }));
+  const project = path.join(work, 'project');
+  await fs.mkdir(project);
+  await fs.writeFile(path.join(project, 'ziran.toml'), '[package]\nname = "multi_unit"\n');
+  const file = path.join(project, 'multi_unit.c');
+  await fs.writeFile(file, await gateC('multi_unit', 'handwritten'));
+  await fs.writeFile(path.join(project, 'companion.c'), await gateC('multi_unit', 'companion'));
+  const [route] = conversionRoutes(file);
+  const result = await buildConversion(route, compiler, file, path.join(work, route.id), compilerPaths);
+  assert.equal(result.ok, true, result.views.find(view => !view.ok)?.message);
+  assert.deepEqual(result.views[0].files.map(file => file.name), ['companion.c', 'multi_unit.c']);
+  assert.equal(result.views.at(-1).files.find(file => file.name === 'exit status.txt').text, '42');
+});
+
+test('the C and Go gate gaps stop at the actual converter with named locations', { skip: !converterTools }, async (t) => {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'ziran-converter-gaps-'));
+  t.after(() => fs.rm(work, { recursive: true, force: true }));
+  const goGate = await fs.readFile(path.join(ziranRoot, 'tests/go_roundtrip_cases.zi'), 'utf8');
+  const print = /prints := string\.\["([^"]+)"/.exec(goGate)?.[1];
+  assert.ok(print);
+  const cases = [
+    ['sequencing.c', await gateC('sequencing', 'source'), 'c2zi.call.evaluation-order', 4],
+    ['builtin_print.go', `package main\nfunc main() { ${print} }\n`, 'go2zi.builtin_print', 2],
+  ];
+  for (const [name, text, code, line] of cases) {
+    const file = path.join(work, name);
+    await fs.writeFile(file, text);
+    const [route] = conversionRoutes(file);
+    const result = await buildConversion(route, compiler, file, path.join(work, route.id), compilerPaths);
+    assert.equal(result.ok, false);
+    assert.equal(result.views[1].ok, false);
+    assert.match(result.views[1].message, new RegExp(code.replaceAll('.', '\\.')));
+    assert.equal(result.views[1].diagnostics[0].code, code);
+    assert.equal(result.views[1].diagnostics[0].file, file);
+    assert.equal(result.views[1].diagnostics[0].line, line);
+    assert.ok(result.views.slice(2).every(view => view.blocked && view.files.length === 0));
+  }
+});

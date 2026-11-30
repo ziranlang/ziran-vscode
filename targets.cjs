@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 const { parse } = require('@iarna/toml');
 const { manifestPath, projectRoot, runCommand: spawnCommand, safeEnvironment } = require('./preview.cjs');
 const { binaryListing } = require('./disassembly.cjs');
+const { ROUTES } = require('./conversion-routes.cjs');
 const { moduleSource, sourceStem } = require('./module-index.cjs');
 const { DEFAULT_PLATFORM, platformArtifact, platformList, platformStages, selectedPlatform } = require('./platforms.cjs');
 
@@ -24,6 +25,7 @@ const DEFAULT_TARGETS = ['c', 'go', 'wasm', 'native'];
 // step runs without a tab.
 const CHAIN = [['source', 'Source'], ['zir', 'ZIR'], ['lowered', 'LIR'], ['optimized', 'Optimized'], ['zx', 'ZX']];
 const TARGET_STAGES = {
+  ...ROUTES,
   c: { shared: 2, own: [['generated', 'C'], ['assembly', 'Assembly'], ['binary', 'Binary']] },
   go: { shared: 2, own: [['generated', 'Go'], ['assembly', 'Assembly'], ['binary', 'Binary']] },
   wasm: { shared: 5, own: [['text', 'WAT'], ['binary', 'Binary']] },
@@ -47,9 +49,9 @@ function chainFor(targets) {
 // can check each target's tabs against what its build actually executed.
 const observer = { listener: null };
 function observeCommands(listener) { observer.listener = listener; }
-function runCommand(tool, args, cwd) {
+function runCommand(tool, args, cwd, environment) {
   observer.listener?.(path.basename(tool), args);
-  return spawnCommand(tool, args, cwd);
+  return spawnCommand(tool, args, cwd, environment);
 }
 // Listings larger than this are cut; the hex view pages binaries instead.
 const VIEW_TEXT_LIMIT = 4 * 1024 * 1024;
@@ -101,7 +103,7 @@ async function ziranCommand(file, vscode) {
 // Another tool of the Ziran toolchain behind COMMAND, such as zi2zx: beside
 // the command, in a checkout above the file, in the toolchain a project pins,
 // or in a checkout beside an open folder.
-async function ziranTool(command, name, file, folders = []) {
+async function ziranTool(command, name, file, folders = [], searchPath = false) {
   const candidates = [];
   if (path.isAbsolute(command)) candidates.push(path.join(path.dirname(command), name));
   let directory = path.dirname(file);
@@ -122,7 +124,13 @@ async function ziranTool(command, name, file, folders = []) {
     }
   }
   const local = path.join(os.homedir(), '.local', 'bin', name);
-  return await executable(local) ? local : null;
+  if (await executable(local)) return local;
+  if (searchPath) {
+    for (const directory of (process.env.PATH || '').split(path.delimiter)) {
+      if (directory && await executable(path.resolve(directory, name))) return path.resolve(directory, name);
+    }
+  }
+  return null;
 }
 
 // The Ziran package a file belongs to: the nearest directory with a
@@ -1076,6 +1084,6 @@ async function buildTarget(command, target, file, workDirectory, paths, options 
 
 module.exports = {
   DEFAULT_TARGETS, TARGETS, assemblyArguments, buildArgs, buildTarget, bundleArgs, cCompiler,
-  chainFor, commandStd, configuredPlatform, enabledTargets, nativeTools, platformChoice, importedPackages, importingPrograms, irArgs, listFiles, mainLine, programEntry,
+  chainFor, commandStd, configuredPlatform, enabledTargets, nativeTools, platformChoice, importedPackages, importingPrograms, irArgs, listFiles, mainLine, programEntry, readText, binaryFile, runCommand, runToFile,
   modulePaths, noMainMessage, ownModules, packageModulePaths, packageRoot, sourceArgs, splitOwn,
   observeCommands, stagesOf, startPipeline, ziranCommand, ziranTool };

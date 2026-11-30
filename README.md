@@ -31,6 +31,19 @@ seconds), and **Targets**: one tab per target (C, Go, WebAssembly and Native),
 with syntax highlighting and a file tree; the checkboxes choose the targets
 and save them to `ziran.previewTargets`.
 
+Open a `.c` or `.go` file and run **Ziran: Run** to inspect its conversion
+routes. Run uses the selected file for a standalone program, the C translation
+units beside the selected file in a Ziran package, or the selected Go package
+inside a Go module or Ziran package. Ziran `.zi` files also show round trips
+through C and Go alongside the existing targets.
+
+Select a route to see each converter's output, build command, binary and run
+result. Round trips compare stdout and exit status against the original binary,
+compare first and second pass source, and check both saved ZIR and optimized
+LIR. A failed stage marks where the route stopped. Use the file actions to
+open generated source or view a diff, and select a located diagnostic to jump
+to its file and line. Converter diagnostics also appear in **Problems**.
+
 Every target shows one chain, in one order, from the same builds: **Source**,
 **ZIR** (the checked program, listed by `zi-inspect`), **LIR**, **Optimized**
 (the verified instructions read back from ZX and the optimization report) and

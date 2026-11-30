@@ -1,3 +1,5 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { createHash } = require('node:crypto');
 
 function diagnosticRecords(output) {
@@ -26,6 +28,31 @@ function diagnosticRange(vscode, item, source = null) {
   return new vscode.Range(start, end);
 }
 
+async function conversionDiagnostics(output, cwd, input) {
+  const records = [];
+  for (const line of output.split(/\r?\n/)) {
+    let item;
+    try { item = JSON.parse(line); } catch {
+      const match = /^(.+?):(\d+):(?:(\d+):)?\s*(?:(error|warning):\s*)?(.+)$/.exec(line);
+      if (match) item = { file: match[1], line: Number(match[2]), column: Number(match[3]),
+        severity: match[4], message: match[5] };
+    }
+    if (typeof item?.message !== 'string') continue;
+    const location = item.path || item.file;
+    let file;
+    if (typeof location === 'string' && location) {
+      const candidates = [path.resolve(cwd, location), path.resolve(input.root, location)];
+      const match = input.names?.find(name => path.basename(name) === path.basename(location));
+      if (match) candidates.push(path.join(input.root, match));
+      for (const candidate of candidates) {
+        if (await fs.stat(candidate).then(stat => stat.isFile(), () => false)) { file = candidate; break; }
+      }
+    }
+    records.push({ ...item, location, file });
+  }
+  return records;
+}
+
 function diagnosticActions(vscode, document, context) {
   const actions = [];
   for (const diagnostic of context.diagnostics) {
@@ -49,4 +76,4 @@ function diagnosticActions(vscode, document, context) {
   return actions;
 }
 
-module.exports = { diagnosticRecords, diagnosticRange, diagnosticActions };
+module.exports = { conversionDiagnostics, diagnosticRecords, diagnosticRange, diagnosticActions };

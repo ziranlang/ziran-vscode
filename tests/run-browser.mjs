@@ -3,7 +3,8 @@ import { chromium } from 'playwright-core';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { editor } from './editor.mjs';
 import assert from 'node:assert/strict';
 
@@ -26,6 +27,20 @@ try {
     }));
   }
   if (!real) {
+    const ziran = path.resolve(repo, '../ziran');
+    const hello = path.join(ziran, 'examples/hello.zi');
+    const c = path.join(project, 'c');
+    const go = path.join(project, 'go');
+    await fs.mkdir(project, { recursive: true });
+    for (const [tool, output, flags] of [['zi2c', c, ['--emit-main']], ['zi2go', go, ['--pkg', 'main', '--exe']]]) {
+      await promisify(execFile)(path.join(ziran, 'build/bin', tool), ['--root', path.dirname(hello), '--entry', 'hello:main',
+        ...flags, '-o', output, hello]);
+    }
+    await fs.writeFile(path.join(go, 'go.mod'), 'module example.com/hello\n\ngo 1.20\n');
+    const gate = await fs.readFile(path.join(ziran, 'tests/c_roundtrip_cases.zi'), 'utf8');
+    const sequencing = /\.\{name = "sequencing", source = #string C\n([\s\S]+?)\nC\n/.exec(gate)?.[1];
+    assert.ok(sequencing);
+    await fs.writeFile(path.join(project, 'sequencing.c'), `${sequencing}\n`);
     await fs.mkdir(path.join(project, '.vscode'), { recursive: true });
     await fs.writeFile(path.join(project, 'hello.zi'), 'main :: () { print("Hello, World!\\n"); }\n');
     // A module without main, and the program that imports it.
@@ -137,7 +152,8 @@ try {
     // The program can finish before the slowest target; wait for every tab.
     await run.waitForFunction(() => ![...document.querySelectorAll('#tabs [role=tab]')].some(item => item.textContent.endsWith('…')),
       null, { timeout: 180000 });
-    assert.deepEqual(await run.locator('#tabs').getByRole('tab').allTextContents(), ['C', 'Go', 'Wasm', 'Native']);
+    assert.deepEqual(await run.locator('#tabs').getByRole('tab').allTextContents(),
+      ['C', 'Go', 'Wasm', 'Native', 'Ziran → C → Ziran', 'Ziran → Go → Ziran']);
     assert.deepEqual(await run.locator('#targets input').count(), 4);
     assert.equal(await run.locator('#caption').count(), 0);
 
@@ -276,6 +292,46 @@ try {
     await tab('C').click();
     await view('Assembly').click();
     assert.match(await code(), /Frame/);
+
+    const waitForRoutes = async (relative, count) => {
+      await fs.writeFile(openRequest, path.join(project, relative));
+      await run.waitForFunction(({ name, count }) => document.querySelector('#window-title').textContent === name &&
+        document.querySelector('#status').textContent === count + ' pipelines passed',
+      { name: path.basename(relative), count }, { timeout: 180000 });
+    };
+    await waitForRoutes('c/hello.c', 4);
+    await tab('C → Ziran → C → binary').click();
+    await view('zi2zir → .zir').click();
+    await run.locator('#code').filter({ hasText: /module hello/ }).waitFor();
+    await view('zi2c → C').click();
+    await run.getByRole('button', { name: 'Diff against original' }).waitFor();
+    await tab('C → Ziran → C → Ziran').click();
+    await view('zi2zir → .zir · pass 2').click();
+    assert.equal(await run.locator('#stage-details').textContent(), 'ZIR matches pass 1.');
+    await run.getByRole('button', { name: 'Diff pass 1 ↔ pass 2' }).click();
+    const workbench = run.page().locator('.tabs-container');
+    await workbench.getByRole('tab', { name: /hello\.zir · Diff pass 1 ↔ pass 2/ }).waitFor();
+    await workbench.getByRole('tab', { name: /Run: hello\.c/ }).click();
+    await waitForRoutes('go/hello.go', 3);
+    await tab('Go → Ziran → Go → Ziran').click();
+    await view('zi2zx → optimized LIR · pass 2').click();
+    assert.equal(await run.locator('#stage-details').textContent(), 'LIR matches pass 1.');
+    await fs.writeFile(openRequest, path.join(project, 'sequencing.c'));
+    await run.waitForFunction(() => document.querySelector('#status').textContent === '4 of 4 pipelines stopped');
+    const stage = view('c2zi → .zi ✕');
+    await stage.click();
+    await run.getByRole('button', { name: /c2zi\.call\.evaluation-order/ }).click();
+    await fs.writeFile(path.join(runtime, 'diagnostics-request'), '');
+    const statePath = path.join(runtime, 'diagnostics-state');
+    let state;
+    for (let attempt = 0; attempt < 100 && !state; attempt++) {
+      try { state = JSON.parse(await fs.readFile(statePath, 'utf8')); } catch {}
+      if (!state) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(state?.file, path.join(project, 'sequencing.c'));
+    assert.equal(state?.line, 4);
+    assert.ok(state.problems.some(item => item.code === 'c2zi.call.evaluation-order' && item.line === 4));
+    console.log('Local extension-host converter test: nine routes, source and IR views, editor diff, Problems and diagnostic navigation.');
 
     assert.equal(await fs.readFile(path.join(runtime, 'activated'), 'utf8'), installed || repo);
     await fs.writeFile(path.join(runtime, 'done'), '');

@@ -26,7 +26,7 @@ test('the extension activates and registers every contributed command', () => {
       executeCommand() {},
     },
     languages: {
-      createDiagnosticCollection() { return { ...disposable, set() {}, delete() {} }; },
+      createDiagnosticCollection() { return { ...disposable, set() {}, delete() {}, clear() {} }; },
       registerCodeLensProvider() { return disposable; },
       registerDocumentSymbolProvider() { return disposable; },
       registerCompletionItemProvider() { return disposable; },

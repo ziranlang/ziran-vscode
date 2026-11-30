@@ -8,6 +8,10 @@ const { createHash, randomBytes } = require('node:crypto');
 const { binaryRegions } = require('./binary-layout.cjs');
 const { highlightedFile } = require('./highlight.cjs');
 const { TARGETS, buildTarget, enabledTargets, platformChoice, startPipeline } = require('./targets.cjs');
+const { buildConversion } = require('./conversions.cjs');
+const { conversionRoutes, foreignLanguage } = require('./conversion-routes.cjs');
+const { diagnosticRange } = require('./diagnostics.cjs');
+const { zirListing } = require('./zir-editor.cjs');
 
 // The most one hex view request reads from a binary.
 const HEX_REQUEST_LIMIT = 1024 * 1024;
@@ -156,6 +160,10 @@ const INSPECTOR_STYLE = `
   .tab.pending { opacity: .7; }
   .file-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
   .file-row:empty { display: none; }
+  #stage-details { display: grid; gap: 4px; margin-bottom: 8px; white-space: pre-wrap; }
+  #stage-details:empty { display: none; }
+  #stage-details button { justify-self: start; text-align: left; }
+  #stage-details .failed { color: var(--vscode-errorForeground); }
   .file-row label { color: var(--vscode-descriptionForeground); }
   .file-workspace { display: flex; align-items: flex-start; gap: 12px; }
   .file-content { flex: 1; min-width: 0; }
@@ -198,6 +206,7 @@ const INSPECTOR_MARKUP = `<details id="code-section" open><summary>Targets</summ
 <div class="tabs" id="tabs" role="tablist" aria-label="Target"></div>
 <div class="tabs views" id="views" role="tablist" aria-label="View"></div>
 <div class="file-workspace"><nav id="file-tree" role="tree" aria-label="Files" hidden></nav><div class="file-content">
+<div id="stage-details" aria-live="polite"></div>
 <div class="file-row" id="file-row"></div>
 <pre id="code"></pre>
 <details id="problem-details" hidden><summary>Full output</summary><pre id="problem-text"></pre></details>
@@ -506,6 +515,8 @@ const inspector = (() => {
     viewTabs.replaceChildren();
     const row = byId('file-row');
     row.replaceChildren();
+    const details = byId('stage-details');
+    details.replaceChildren();
     const treeScroll = byId('file-tree').scrollTop;
     const treeFocus = byId('file-tree').contains(document.activeElement) ? document.activeElement.dataset.treeKey : '';
     byId('file-tree').replaceChildren();
@@ -518,7 +529,7 @@ const inspector = (() => {
       code.textContent = state.enabled.length ? (state.codeRunning ? 'Generating…' : '') : 'Choose at least one target.';
       return;
     }
-    if (!result.ok) { showProblem(result.message); return; }
+    if (!result.ok && !result.views?.length) { showProblem(result.message); return; }
     const available = result.views || [];
     if (result.pending && !available.length) {
       hideHex();
@@ -532,12 +543,31 @@ const inspector = (() => {
     if (available.length > 1) {
       for (const item of available) {
         viewTabs.append(tab(item.label, item.id === views[result.id], !item.ok,
-          () => { views[result.id] = item.id; remember(); render(); }));
+          () => { views[result.id] = item.id; remember(); render(); }, item.pending));
       }
     }
     const current = available.find((item) => item.id === views[result.id]);
     if (!current) { hideHex(); code.textContent = ''; return; }
-    if (!current.ok) { showProblem(current.message); return; }
+    const action = (parent, text, key) => {
+      const control = document.createElement(key ? 'button' : 'div');
+      control.textContent = text;
+      if (key) control.addEventListener('click', () => api.postMessage({ type: 'stage-action', key }));
+      parent.append(control);
+    };
+    if (current.pending || current.blocked) {
+      hideHex();
+      code.textContent = current.message || 'Waiting for ' + current.label + '…';
+      return;
+    }
+    if (current.summary) action(details, current.summary);
+    for (const item of current.diagnostics || []) {
+      action(details, [item.location, item.code, item.message].filter(Boolean).join(' · '), item.key);
+    }
+    if (!current.ok && !current.files.length) { showProblem(current.message); return; }
+    if (!current.ok && !current.diagnostics?.length) {
+      action(details, current.message);
+      details.lastElementChild.className = 'failed';
+    }
     const fileKey = result.id + '/' + current.id;
     const chosen = current.files.find((file) => file.name === files[fileKey]) ||
       current.files.find(file => !file.dependency) || current.files[0];
@@ -547,6 +577,10 @@ const inspector = (() => {
     name.id = 'file-name';
     name.textContent = chosen.name;
     row.append(name);
+    if (chosen.action) action(row, 'Open in editor', chosen.action);
+    for (const diff of current.comparisons || []) {
+      if (diff.name === chosen.name) action(row, diff.label, diff.key);
+    }
     if (typeof chosen.filtered === 'string') row.append(filterToggle(chosen.filterLabel || 'Hide headers'));
     if (chosen.binary) {
       if (hexFilterable(chosen.binary.regions)) row.append(filterToggle(chosen.binary.filterLabel || 'Hide headers'));
@@ -603,13 +637,18 @@ class TargetInspector {
     this.binaries = new Map();
     this.texts = new Map();
     this.choice = null;
+    this.actions = new Map();
+    this.inspecting = new Set();
     Object.assign(state, { targets: TARGETS, enabled: [], results: [], codeRunning: true, generation: 0,
       platforms: [], platform: '' });
   }
 
   // The toolchain's platforms and the selected one, shown in the dropdown.
   async choosePlatform({ command, folders }) {
-    this.choice = await platformChoice(command, this.file, folders || [], this.vscode);
+    const file = this.file;
+    const choice = await platformChoice(command, file, folders || [], this.vscode);
+    if (file !== this.file) return choice;
+    this.choice = choice;
     this.state.platforms = this.choice.list.map(({ id, label, gap }) => ({ id, label, gap }));
     this.state.platform = this.choice.platform?.id || '';
     return this.choice;
@@ -621,18 +660,24 @@ class TargetInspector {
 
   retarget(file) {
     if (file === this.file) return;
-    if (this.file) fs.rm(this.workDirectory(this.file), { recursive: true, force: true }).catch(() => {});
+    this.beginRegistration();
+    if (this.file && !this.inspecting.has(this.file)) {
+      fs.rm(this.workDirectory(this.file), { recursive: true, force: true }).catch(() => {});
+    }
     this.file = file;
-    Object.assign(this.state, { enabled: enabledTargets(file, this.vscode), results: [], codeRunning: true });
+    Object.assign(this.state, { targets: foreignLanguage(file) ? [] : TARGETS,
+      enabled: foreignLanguage(file) ? [] : enabledTargets(file, this.vscode),
+      results: [], codeRunning: true, platforms: [], platform: '' });
   }
 
   refreshTargets() {
-    if (this.file) this.state.enabled = enabledTargets(this.file, this.vscode);
+    if (this.file && !foreignLanguage(this.file)) this.state.enabled = enabledTargets(this.file, this.vscode);
   }
 
   beginRegistration() {
     this.generation++;
     this.state.generation = this.generation;
+    this.actions.clear();
     this.binaries = new Map();
     this.texts = new Map();
   }
@@ -667,39 +712,123 @@ class TargetInspector {
     return result;
   }
 
+  async inspectConversions(routes, command, file, work, paths, options, publish, report) {
+    for (const route of routes) {
+      if (!options.current()) return;
+      const registered = new Map();
+      const onStage = async result => {
+        if (!options.current()) return;
+        const views = [];
+        for (const view of result.views) {
+          if (view.pending || view.blocked) { views.push({ ...view }); continue; }
+          if (!registered.has(view.id)) {
+            const item = { ...view, files: view.files.map(file => {
+              const { open, ...rest } = file;
+              return { ...rest, action: open && this.stageAction({ open }) };
+            }), comparisons: (view.comparisons || []).map(diff => ({ ...diff, key: this.stageAction({ diff, command }) })),
+            diagnostics: (view.diagnostics || []).map(diagnostic => ({ ...diagnostic,
+              key: diagnostic.file && diagnostic.line > 0 && this.stageAction({ diagnostic }) })) };
+            await this.registerResult({ id: result.id, views: [item] });
+            registered.set(view.id, item);
+          }
+          views.push(registered.get(view.id));
+        }
+        if (options.current()) await publish({ ...result, views });
+      };
+      let result;
+      try {
+        result = await buildConversion(route, command, file, path.join(work, route.id), paths, options, onStage);
+      } catch (error) {
+        result = { id: route.id, label: route.label, ok: false, message: error.message, views: [] };
+        if (options.current()) await publish(result);
+      }
+      if (options.current()) await report?.(result);
+    }
+  }
+
+  stageAction(action) {
+    const key = `${this.generation}:${this.actions.size}`;
+    this.actions.set(key, action);
+    return key;
+  }
+
+  async openStageAction(key) {
+    const action = this.actions.get(key);
+    if (!action) return;
+    const { commands, Uri, window, workspace } = this.vscode;
+    if (action.diagnostic) {
+      const item = action.diagnostic;
+      const document = await workspace.openTextDocument(Uri.file(item.file));
+      await window.showTextDocument(document, { selection: diagnosticRange(this.vscode, item, document.getText()) });
+    } else if (action.open) {
+      await commands.executeCommand('vscode.open', Uri.file(action.open));
+    } else {
+      const { diff, command } = action;
+      let { left, right } = diff;
+      if (diff.kind === 'ZIR') {
+        const compare = async file => {
+          const listing = `${file}.txt`;
+          await zirListing(diff.command || command, file, listing);
+          return listing;
+        };
+        [left, right] = await Promise.all([compare(left), compare(right)]);
+      }
+      await commands.executeCommand('vscode.diff', Uri.file(left), Uri.file(right), `${diff.name} · ${diff.label}`);
+    }
+  }
+
   // Build every enabled target for the current file; each tab fills in as
   // its own build finishes, while still showing the last run's output.
-  async inspect({ command, paths, hasMain, entry, noMain, folders }) {
+  async inspect({ command, paths, hasMain, entry, noMain, folders, conversions = false, report }) {
     const file = this.file;
+    const routes = conversions ? conversionRoutes(file) : [];
     const previous = new Map(this.state.results.map((result) => [result.id, result]));
-    this.state.results = this.state.enabled.map((target) =>
-      ({ ...(previous.get(target) || { id: target, ok: true, views: [] }), pending: true }));
+    const native = [...this.state.enabled];
+    const initial = id => ({ ...(previous.get(id) || { id, ok: true, views: [] }), pending: true });
+    this.state.results = [...native.map(initial), ...routes.map(({ id, label }) => ({ id, label, ok: true, views: [], pending: true }))];
     this.state.codeRunning = true;
     this.beginRegistration();
     const generation = this.generation;
+    const current = () => generation === this.generation;
+    const publish = async (result) => {
+      const index = this.state.results.findIndex(item => item.id === result.id);
+      if (current() && index >= 0) {
+        this.state.results[index] = result;
+        this.post();
+      }
+    };
     this.post();
     const work = path.join(this.workDirectory(file), 'targets');
-    const { platform } = await this.choosePlatform({ command, folders });
-    if (generation !== this.generation) return;
-    this.post();
-    const options = { hasMain, entry, noMain, folders, platform };
-    const pipeline = this.state.enabled.length ?
-      startPipeline(command, file, path.join(work, 'pipeline'), paths, { ...options, targets: this.state.enabled }) : null;
-    await Promise.all(this.state.enabled.map((target, index) =>
-      buildTarget(command, target, file, work, paths, { ...options, pipeline }).then(async (result) => {
-        if (generation !== this.generation) return;
-        await this.registerResult(result);
-        if (generation === this.generation && this.state.results[index]?.id === target) {
-          this.state.results[index] = result;
-          this.post();
-        }
-      })));
-    if (generation === this.generation) this.state.codeRunning = false;
+    this.inspecting.add(file);
+    try {
+      const options = { hasMain, entry, noMain, folders, current };
+      const conversionWork = path.join(work, 'conversions');
+      if (routes.length) await fs.rm(conversionWork, { recursive: true, force: true });
+      const inspectNative = async () => {
+        if (!native.length) return;
+        const { platform } = await this.choosePlatform({ command, folders });
+        if (!current()) return;
+        this.post();
+        const pipeline = startPipeline(command, file, path.join(work, 'pipeline'), paths, { ...options, targets: native });
+        await Promise.all(native.map(async target => {
+          const result = await buildTarget(command, target, file, work, paths, { ...options, platform, pipeline });
+          if (!current()) return;
+          await publish(await this.registerResult(result));
+        }));
+      };
+      await Promise.all([inspectNative(),
+        this.inspectConversions(routes, command, file, conversionWork, paths, options, publish, report)]);
+    } finally {
+      this.inspecting.delete(file);
+      if (current()) { this.state.codeRunning = false; this.post(); }
+      else if (this.file !== file || !this.file) await fs.rm(this.workDirectory(file), { recursive: true, force: true });
+    }
   }
 
   // Webview requests: pages of bytes, dependency texts, target and platform choices.
   // Returns whether MESSAGE was one of them.
   async message(message) {
+    if (message.type === 'stage-action') { await this.openStageAction(message.key); return true; }
     if (message.type === 'bytes') { await this.sendBytes(message); return true; }
     if (message.type === 'text') { await this.sendText(message); return true; }
     if (message.type === 'targets' && Array.isArray(message.enabled)) {
@@ -757,7 +886,8 @@ class TargetInspector {
   }
 
   dispose() {
-    this.generation++;
+    this.beginRegistration();
+    this.file = '';
     fs.rm(this.root, { recursive: true, force: true }).catch(() => {});
   }
 }

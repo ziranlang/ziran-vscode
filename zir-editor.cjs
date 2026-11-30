@@ -2,7 +2,15 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomBytes } = require('node:crypto');
 const { runCommand } = require('./preview.cjs');
-const { ziranCommand } = require('./targets.cjs');
+const { runToFile, ziranCommand } = require('./targets.cjs');
+
+async function zirListing(command, file, output) {
+  const args = ['inspect', path.basename(file)];
+  const cwd = path.dirname(file);
+  const result = output ? await runToFile(command, args, cwd, output) : await runCommand(command, args, cwd);
+  if (result.code !== 0) throw new Error((result.message || result.stderr || result.stdout || '').trim() || `Could not inspect ${file}`);
+  return result.stdout;
+}
 
 async function inspectZir(file, mode, vscode) {
   if (mode === 'hex' && file.endsWith('.zx')) {
@@ -25,6 +33,10 @@ async function inspectZir(file, mode, vscode) {
     } finally { await handle.close(); }
   }
   const command = await ziranCommand(file, vscode);
+  if (mode !== 'hex' && file.endsWith('.zir')) {
+    try { return await zirListing(command, file); }
+    catch (error) { return `Could not inspect ${file}\n${error.message}`; }
+  }
   const args = mode === 'hex' ? ['inspect', '--hex', file] : file.endsWith('.zx') ? ['inspect', '--emit', 'lir', file] : ['inspect', file];
   const result = await runCommand(command, args, path.dirname(file));
   return result.code === 0 ? result.stdout :
@@ -199,4 +211,4 @@ function activateZirEditor(context, vscode) {
   }
 }
 
-module.exports = { activateZirEditor, editorHtml, inspectZir, outlineEntries };
+module.exports = { activateZirEditor, editorHtml, inspectZir, outlineEntries, zirListing };

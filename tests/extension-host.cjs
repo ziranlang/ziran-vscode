@@ -30,6 +30,17 @@ exports.run = async () => {
       await document.save();
       await fs.unlink(editPath);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const request = path.join(process.env.ZIRAN_PREVIEW_RUNTIME, 'diagnostics-request');
+    try {
+      await fs.unlink(request);
+      const editor = vscode.window.activeTextEditor;
+      const problems = editor ? vscode.languages.getDiagnostics(editor.document.uri).map(diagnostic => ({
+        code: diagnostic.code, line: diagnostic.range.start.line + 1,
+      })) : [];
+      await fs.writeFile(path.join(process.env.ZIRAN_PREVIEW_RUNTIME, 'diagnostics-state'), JSON.stringify({
+        file: editor?.document.uri.fsPath, line: editor ? editor.selection.start.line + 1 : 0, problems,
+      }));
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('Preview browser verification did not finish');

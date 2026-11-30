@@ -22,13 +22,13 @@ function safeEnvironment(source = process.env) {
   return { ...environment, HARMONY_DESKTOP_RECOVERY: '0' };
 }
 
-function runCommand(command, args, cwd) {
+function runCommand(command, args, cwd, environment) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: safeEnvironment(), windowsHide: true });
+    const child = spawn(command, args, { cwd, env: { ...safeEnvironment(), ...environment }, windowsHide: true });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (data) => { stdout = (stdout + data.toString()).slice(-2 * 1024 * 1024); });
-    child.stderr.on('data', (data) => { stderr = (stderr + data.toString()).slice(-2 * 1024 * 1024); });
+    child.stdout.setEncoding('utf8').on('data', data => { stdout = (stdout + data).slice(-2 * 1024 * 1024); });
+    child.stderr.setEncoding('utf8').on('data', data => { stderr = (stderr + data).slice(-2 * 1024 * 1024); });
     child.on('error', (error) => resolve({ code: null, stdout, stderr: error.message }));
     child.on('close', (code) => resolve({ code, stdout, stderr }));
   });
