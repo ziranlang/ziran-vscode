@@ -123,6 +123,7 @@ class RunPreview {
     this.buildRoot = path.join(context.globalStorageUri.fsPath, 'run',
       `${process.pid}-${randomBytes(6).toString('hex')}`);
     this.workDirectory = workDirectoryFor(file, this.buildRoot);
+    this.bindingProblem = '';
     this.state = { type: 'state', title: path.basename(file), status: 'Starting…',
       output: '', problems: '', time: '', failed: false, running: true, hasMain: true, noMain: '' };
     this.panel = vscode.window.createWebviewPanel('ziranRun',
@@ -149,6 +150,12 @@ class RunPreview {
 
   reveal() { this.panel.reveal(this.vscode.ViewColumn.Beside, true); }
 
+  problemText(nativeProblems) {
+    return this.bindingProblem ?
+      (nativeProblems ? `${nativeProblems}\n${this.bindingProblem}` : this.bindingProblem) :
+      nativeProblems;
+  }
+
   /* The pane follows the focused .zi file: it switches and reruns. */
   retarget(file) {
     if (this.disposed || file === this.file) return;
@@ -159,6 +166,7 @@ class RunPreview {
     this.file = file;
     this.workDirectory = workDirectoryFor(file, this.buildRoot);
     this.panel.title = `Run: ${path.basename(file)}`;
+    this.bindingProblem = '';
     Object.assign(this.state, { title: path.basename(file), status: 'Starting…',
       output: '', problems: '', time: '', failed: false, running: true });
     this.diagnostics.clear();
@@ -208,7 +216,7 @@ class RunPreview {
     let problems = '';
     const show = () => {
       if (!current()) return;
-      Object.assign(this.state, { output, problems });
+      Object.assign(this.state, { output, problems: this.problemText(problems) });
       this.post();
     };
     child.stdout.setEncoding('utf8').on('data', (data) => { output = (output + data).slice(-1048576); show(); });
@@ -223,12 +231,14 @@ class RunPreview {
     const time = `${((Date.now() - started) / 1000).toFixed(2)}s`;
     if (typeof result === 'string') {
       Object.assign(this.state, { running: false, codeRunning: false, time, failed: true,
-        status: 'Native run failed', problems: result || problems });
+        status: 'Native run failed', problems: this.problemText(result || problems) });
       return;
     }
-    Object.assign(this.state, { running: false, codeRunning: false, time, output, problems,
-      failed: result.code !== 0,
-      status: result.code ? `Native run failed (exit ${result.code})` : 'Native run finished' });
+    Object.assign(this.state, { running: false, codeRunning: false, time, output,
+      problems: this.problemText(problems),
+      failed: result.code !== 0 || Boolean(this.bindingProblem),
+      status: result.code ? `Native run failed (exit ${result.code})` :
+        this.bindingProblem ? 'Native run finished; binding refresh failed' : 'Native run finished' });
   }
 
   async runProgram(command, paths, folders, current = () => true) {
@@ -316,9 +326,15 @@ class RunPreview {
       const foreign = foreignLanguage(file);
       const native = await nativeRun(file);
       if (native) {
-        const checked = foreign ? null : this.onBuild(file);
+        this.bindingProblem = '';
+        const checked = foreign ? null : this.onBuild(file).catch(error => {
+          if (!current()) return;
+          this.bindingProblem = `Binding refresh failed: ${error.message}`;
+          Object.assign(this.state, { problems: this.problemText(this.state.problems), failed: true });
+          this.post();
+        });
         await this.runNative(native, current);
-        await checked;
+        if (checked) await checked;
         return;
       }
       if (!foreign) await this.onBuild(file);

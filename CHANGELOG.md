@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Surface a failed binding refresh on native runs in the Run pane instead of
+  leaving the check rejection unhandled while the app keeps running.
+
 - Keep native TS imports resolved: opening a TS/TSX file of a Ziran project
   regenerates stale or missing bindings in the background, ▶ native runs
   refresh them like Check, and user-facing labels say TS, placed after Go.
