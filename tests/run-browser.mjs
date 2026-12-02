@@ -97,7 +97,7 @@ try {
     const view = name => run.locator('#views [role=tab]').filter({ hasText: new RegExp(`^${name.replaceAll('.', '\\.')} *(?:✕)?$`) });
     const code = run.locator('#code');
     const action = name => run.getByRole('button', { name, exact: true });
-    await tab('TypeScript').click({ timeout: 180000 });
+    await tab('TS').click({ timeout: 180000 });
     await view('Source').click();
     assert.match(await code.textContent(), /function main/);
     await action('Open in editor').waitFor();
@@ -114,9 +114,9 @@ try {
       await page.locator('.monaco-diff-editor').first().waitFor({ timeout: 20000 });
       await view('ZIR').click();
       assert.match(await code.textContent(), /module hello/);
-      await view('TypeScript').click();
+      await view('TS').click();
       assert.match(await code.textContent(), /function/);
-      await action('Diff against authored TypeScript').waitFor();
+      await action('Diff against authored TS').waitFor();
       await action('Open in editor').click();
       await fs.writeFile(path.join(runtime, 'diagnostics-request'), '');
       const snapshot = path.join(runtime, 'diagnostics-state');

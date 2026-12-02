@@ -14,9 +14,9 @@ const { DEFAULT_PLATFORM, platformArtifact, platformList, platformStages, select
 const TARGETS = [
   { id: 'c', label: 'C' },
   { id: 'go', label: 'Go' },
+  { id: 'typescript', label: 'TS' },
   { id: 'wasm', label: 'Wasm' },
   { id: 'native', label: 'Native' },
-  { id: 'typescript', label: 'TypeScript' },
 ];
 const DEFAULT_TARGETS = ['c', 'go', 'wasm', 'native'];
 
@@ -27,7 +27,7 @@ const DEFAULT_TARGETS = ['c', 'go', 'wasm', 'native'];
 // step runs without a tab.
 const CHAIN = [['source', 'Source'], ['zir', 'ZIR'], ['lowered', 'LIR'], ['optimized', 'Optimized'], ['zx', 'ZX']];
 const IMPORT_STAGE = ['converted', 'Generated .zi'];
-const TYPESCRIPT_STAGES = [['generated', 'TypeScript'], ['reimported', 'Round-trip .zi'], ['rechecked', 'Round-trip ZIR']];
+const TYPESCRIPT_STAGES = [['generated', 'TS'], ['reimported', 'Round-trip .zi'], ['rechecked', 'Round-trip ZIR']];
 const typescriptSource = file => /\.tsx?$/.test(file || '') && !file.endsWith('.d.ts');
 const sourceChain = file => typescriptSource(file) ? [CHAIN[0], IMPORT_STAGE, ...CHAIN.slice(1)] : CHAIN;
 const TARGET_STAGES = {
@@ -1066,7 +1066,7 @@ async function prepareTypeScript(context, directory) {
       const left = Buffer.from(lines[i], 'hex').toString('utf8');
       const name = Buffer.from(lines[i + 1], 'hex').toString('utf8');
       if (path.isAbsolute(left) && outputs.has(name)) {
-        comparisons.push({ name, left, right: outputs.get(name), label: 'Diff against authored TypeScript' });
+        comparisons.push({ name, left, right: outputs.get(name), label: 'Diff against authored TS' });
       }
     }
   }
@@ -1099,10 +1099,10 @@ async function buildTypeScript(context) {
   const source = path.join(output, `${moduleName(file)}.ts`);
   const { input, entry } = pipeline.checked;
   try {
-    await toolStep(exporter, 'zi2ts', 'TypeScript export', ['--root', path.dirname(input), '--entry', entry, '-o', source, input], output);
+    await toolStep(exporter, 'zi2ts', 'TS export', ['--root', path.dirname(input), '--entry', entry, '-o', source, input], output);
     const generated = view(...TYPESCRIPT_STAGES[0], [{ name: path.basename(source), open: source, text: await readText(source) }]);
     if (typescriptSource(file)) generated.comparisons = [{ name: path.basename(source), left: file, right: source,
-      label: 'Diff against authored TypeScript' }];
+      label: 'Diff against authored TS' }];
     views.push(generated);
 
     const imported = path.join(output, 'reimported');

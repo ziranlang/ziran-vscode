@@ -35,6 +35,38 @@ async function refreshTypeScriptBindings(document) {
     { project, revision: Date.now() });
 }
 
+async function staleTypeScriptBindings(project) {
+  const manifest = path.join(project, 'build', '.ziran', 'types', 'manifest.json');
+  let generated;
+  try { generated = (await fs.stat(manifest)).mtimeMs; }
+  catch { return true; }
+  for (const name of ['ziran.lock', 'ziran.toml']) {
+    try {
+      if ((await fs.stat(path.join(project, name))).mtimeMs > generated) return true;
+    } catch {}
+  }
+  return false;
+}
+
+const bindingGenerations = new Map();
+async function ensureTypeScriptBindings(document) {
+  if (!['typescript', 'typescriptreact'].includes(document.languageId)) return;
+  const file = document.uri.fsPath;
+  const project = await packageRoot(file);
+  if (!project || !await staleTypeScriptBindings(project)) return;
+  let generation = bindingGenerations.get(project);
+  if (!generation) {
+    generation = (async () => {
+      const command = await ziranCommand(file, vscode);
+      await runCommand(command, ['api', '--typescript', '--out',
+        path.join(project, 'build', '.ziran', 'types'), '--project', file], project);
+    })().finally(() => bindingGenerations.delete(project));
+    bindingGenerations.set(project, generation);
+  }
+  await generation;
+  await refreshTypeScriptBindings(document);
+}
+
 async function collect(directory, files) {
   let entries;
   try { entries = await fs.readdir(directory, { withFileTypes: true }); }
@@ -310,6 +342,15 @@ function activate(context) {
       checkVersions.delete(document.uri.fsPath);
       publishDiagnostics(document, new Map(), diagnostics);
     }));
+  context.subscriptions.push(vscode.workspace.onDidOpenTextDocument((document) => {
+    void ensureTypeScriptBindings(document).catch(() => {});
+  }));
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor((editor) => {
+    if (editor) void ensureTypeScriptBindings(editor.document).catch(() => {});
+  }));
+  if (vscode.window.activeTextEditor) {
+    void ensureTypeScriptBindings(vscode.window.activeTextEditor.document).catch(() => {});
+  }
   const checking = new Map();
   context.subscriptions.push(vscode.commands.registerCommand('ziran.check', async uri => {
     const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;

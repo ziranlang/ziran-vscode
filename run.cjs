@@ -316,7 +316,9 @@ class RunPreview {
       const foreign = foreignLanguage(file);
       const native = await nativeRun(file);
       if (native) {
+        const checked = foreign ? null : this.onBuild(file);
         await this.runNative(native, current);
+        await checked;
         return;
       }
       if (!foreign) await this.onBuild(file);
@@ -394,7 +396,7 @@ function activateRun(context, vscode, onBuild = async () => {}) {
         vscode.window.activeTextEditor?.document;
       if (!isSource(document) || (nativeSource(document.uri.fsPath) &&
           !document.uri.fsPath.endsWith('.zi') && !await packageRoot(document.uri.fsPath))) {
-        vscode.window.showErrorMessage('Open a Ziran, C, Go or native TypeScript source file to run it.');
+        vscode.window.showErrorMessage('Open a Ziran, C, Go, TS or native source file to run it.');
         return;
       }
       if (document.isDirty) await document.save();

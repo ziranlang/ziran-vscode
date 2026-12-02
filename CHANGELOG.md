@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep native TS imports resolved: opening a TS/TSX file of a Ziran project
+  regenerates stale or missing bindings in the background, ▶ native runs
+  refresh them like Check, and user-facing labels say TS, placed after Go.
+
 - Run a project's declared native app from ▶: a `[run] command = "…"` table in
   ziran.toml builds and launches it from the project root in the Run pane,
   while the Kryon web preview stays its own separate action.

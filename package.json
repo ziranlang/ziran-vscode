@@ -2,7 +2,7 @@
   "name": "ziran-language",
   "displayName": "Ziran Language",
   "description": "Ziran language support, generated code preview for every target, and Kryon project preview",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "publisher": "kryonlabs",
   "license": "MIT",
   "icon": "icons/extension.png",
@@ -141,7 +141,7 @@
               "WebAssembly text and the .wasm binary",
               "Legacy setting alias for Native; ZX is now a stage within Native, not a separate target",
               "Direct native lowering of ZX: the whole ELF as assembly and as bytes",
-              "TypeScript exported from checked ZIR, then reimported with ts2zi"
+              "TS exported from checked ZIR, then reimported with ts2zi"
             ]
           },
           "uniqueItems": true,

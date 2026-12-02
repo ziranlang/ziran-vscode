@@ -114,7 +114,9 @@ function documentFor(file, text) {
 async function checkProviders(extension, file, expectedLabel) {
   const document = documentFor(file, HELLO);
   extension.vscode.workspace.openTextDocument = async () => document;
-  assert.equal(extension.listeners.open, undefined, 'opening a file never starts compiler analysis');
+  // Opening a Ziran document starts no compiler work; only stale native TS
+  // bindings may generate in the background.
+  await extension.listeners.open?.(document);
   const before = new extension.Position(3, HELLO.split('\n')[3].indexOf('Width') + 2);
   assert.equal(await extension.providers.hover.provideHover(document, before), null);
   assert.equal(await extension.providers.completion.provideCompletionItems(document, before), null);
