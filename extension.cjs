@@ -49,7 +49,7 @@ async function staleTypeScriptBindings(project) {
 }
 
 const bindingGenerations = new Map();
-async function ensureTypeScriptBindings(document) {
+async function ensureTypeScriptBindings(document, diagnostics) {
   if (!['typescript', 'typescriptreact'].includes(document.languageId)) return;
   const file = document.uri.fsPath;
   const project = await packageRoot(file);
@@ -57,14 +57,14 @@ async function ensureTypeScriptBindings(document) {
   let generation = bindingGenerations.get(project);
   if (!generation) {
     generation = (async () => {
-      const command = await ziranCommand(file, vscode);
-      await runCommand(command, ['api', '--typescript', '--out',
-        path.join(project, 'build', '.ziran', 'types'), '--project', file], project);
+      let checked;
+      try { checked = await checkDocument(document, diagnostics); }
+      finally { await refreshTypeScriptBindings(document); }
+      if (checked === false) throw new Error('TS binding generation failed. See Problems for details.');
     })().finally(() => bindingGenerations.delete(project));
     bindingGenerations.set(project, generation);
   }
   await generation;
-  await refreshTypeScriptBindings(document);
 }
 
 async function collect(directory, files) {
@@ -323,7 +323,9 @@ function activate(context) {
   // Build actions alone refresh native compiler diagnostics and declarations.
   const onBuild = async file => {
     const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-    await vscode.commands.executeCommand('ziran.check', document.uri);
+    if (await vscode.commands.executeCommand('ziran.check', document.uri) === false) {
+      throw new Error('Ziran check failed. See Problems for details.');
+    }
   };
   activatePreview(context, vscode, onBuild);
   activateRun(context, vscode, onBuild);
@@ -342,15 +344,20 @@ function activate(context) {
       checkVersions.delete(document.uri.fsPath);
       publishDiagnostics(document, new Map(), diagnostics);
     }));
-  context.subscriptions.push(vscode.workspace.onDidOpenTextDocument((document) => {
-    void ensureTypeScriptBindings(document).catch(() => {});
-  }));
+  const output = vscode.window.createOutputChannel('Ziran');
+  context.subscriptions.push(output);
+  const reportBindingFailure = error => {
+    output.appendLine(`TS binding refresh failed: ${error.message}`);
+    vscode.window.setStatusBarMessage('Ziran: TS bindings failed. See Problems or Ziran output.', 10000);
+  };
+  const ensureBindings = document => {
+    void ensureTypeScriptBindings(document, diagnostics).catch(reportBindingFailure);
+  };
+  context.subscriptions.push(vscode.workspace.onDidOpenTextDocument(ensureBindings));
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor((editor) => {
-    if (editor) void ensureTypeScriptBindings(editor.document).catch(() => {});
+    if (editor) ensureBindings(editor.document);
   }));
-  if (vscode.window.activeTextEditor) {
-    void ensureTypeScriptBindings(vscode.window.activeTextEditor.document).catch(() => {});
-  }
+  if (vscode.window.activeTextEditor) ensureBindings(vscode.window.activeTextEditor.document);
   const checking = new Map();
   context.subscriptions.push(vscode.commands.registerCommand('ziran.check', async uri => {
     const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
@@ -360,11 +367,10 @@ function activate(context) {
     const work = (async () => {
       if (document.isDirty) await document.save();
       symbolCache.clear();
-      const checked = await checkDocument(document, diagnostics);
-      // A failed generation removes the manifest. Refresh on failure too so
-      // stock TypeScript drops cached mappings and exposes unresolved imports.
-      await refreshTypeScriptBindings(document);
-      if (!checked) return;
+      let checked;
+      try { checked = await checkDocument(document, diagnostics); }
+      finally { await refreshTypeScriptBindings(document); }
+      if (!checked) return false;
       await programSymbols(document, null, true);
       if (document.languageId !== 'ziran') {
         const seen = new Set();
@@ -372,9 +378,24 @@ function activate(context) {
           await importedSymbols(document, binding, seen, true);
         }
       }
+      return true;
     })();
     checking.set(file, work);
-    try { await work; } finally { checking.delete(file); }
+    try { return await work; } finally { checking.delete(file); }
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand('ziran.refreshTypeScriptBindings', async uri => {
+    const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+    if (!document || !['typescript', 'typescriptreact'].includes(document.languageId) || !await nativeDocument(document)) return;
+    try {
+      const checked = await vscode.commands.executeCommand('ziran.check', document.uri);
+      if (checked === false) throw new Error('TS binding generation failed. See Problems for details.');
+      vscode.window.setStatusBarMessage('Ziran: TS bindings refreshed.', 5000);
+      return checked;
+    } catch (error) {
+      reportBindingFailure(error);
+      output.show(true);
+      return false;
+    }
   }));
   context.subscriptions.push(vscode.languages.registerCodeActionsProvider(sourceSelector, {
     provideCodeActions(document, range, context) {

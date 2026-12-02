@@ -35,6 +35,8 @@ test('the extension activates and registers every contributed command', () => {
       registerCodeActionsProvider() { return disposable; },
     },
     window: {
+      createOutputChannel() { return { ...disposable, appendLine() {}, show() {} }; },
+      setStatusBarMessage() { return disposable; },
       createStatusBarItem() { return { ...disposable, show() {}, hide() {} }; },
       onDidChangeActiveTextEditor() { return disposable; },
       onDidCloseTerminal() { return disposable; },

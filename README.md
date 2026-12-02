@@ -141,22 +141,27 @@ declarations. Missing-name errors offer a Quick Fix when the compiler
 identifies an unambiguous source replacement; a fix is discarded if the name
 has changed since checking.
 
-Typing, opening, saving (including auto-save), and switching files never start
-compiler analysis or rebuild a preview. Use the Run/Preview button to refresh.
+Typing and saving (including auto-save) never start compiler analysis or
+rebuild a preview. Use Check, Run or Preview to refresh after source edits.
+Opening or switching to a native TS/TSX file generates bindings once when the
+manifest is missing or older than `ziran.toml` or `ziran.lock`. Concurrent
+requests for that project's automatic generation share one compiler run.
+
 Ziran's native completion and hover use declarations cached by the last
 explicit check; after an edit their cache stays empty until you check or build
-again. Stock TypeScript services continue using the last generated bindings
-while editing. Syntax coloring and snippets remain available.
+again. Stock TS services continue using the last generated bindings while
+editing. Syntax coloring and snippets remain available.
 
-For stock TypeScript checking, the extension reads the compiler's schema-1
+For stock TS checking, the extension reads the compiler's schema-1
 `build/.ziran/types/manifest.json`. It adds only the listed global declarations
 and resolves each listed import for its exact authored source file. For a
-native TS/TSX source, Check, Run and Preview invoke
+native TS/TSX source, Check, Run, Preview and **Ziran: Refresh TS Bindings** invoke
 `ziran api --typescript --out build/.ziran/types --project FILE`, then refresh
-the TypeScript project. This requires a compiler with declaration emission.
-A failed generation invalidates old mappings. Missing or invalid bindings leave
-TypeScript's unresolved imports visible and are reported in the TypeScript server log. The consumer
-does not generate declarations or run a compiler while editing.
+the TS project. This requires a compiler with declaration emission.
+A failed generation invalidates old mappings. Automatic generation failures
+appear in Problems and the Ziran output channel. Explicit Check returns failure
+to Run and Preview so their status reflects compiler errors. Missing bindings
+leave unresolved imports visible; the extension never fabricates declarations.
 
 ## Names, hover, and definitions
 

@@ -10,3 +10,4 @@ node_modules/wabt/bin/**
 TODO.md
 .npmrc
 typescript-plugin/**
+DONE.md

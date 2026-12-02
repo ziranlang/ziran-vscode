@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show automatic TS binding failures in Problems and Ziran output, provide
+  Refresh TS Bindings, and mark Run/Preview failed when the compiler check fails.
+
 - Surface a failed binding refresh on native runs in the Run pane instead of
   leaving the check rejection unhandled while the app keeps running.
 

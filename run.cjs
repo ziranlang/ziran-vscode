@@ -330,6 +330,7 @@ class RunPreview {
         const checked = foreign ? null : this.onBuild(file).catch(error => {
           if (!current()) return;
           this.bindingProblem = `Binding refresh failed: ${error.message}`;
+          if (this.state.status === 'Native run finished') this.state.status = 'Native run finished; binding refresh failed';
           Object.assign(this.state, { problems: this.problemText(this.state.problems), failed: true });
           this.post();
         });
