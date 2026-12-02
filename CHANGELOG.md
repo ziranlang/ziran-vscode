@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Run a project's declared native app from ▶: a `[run] command = "…"` table in
+  ziran.toml builds and launches it from the project root in the Run pane,
+  while the Kryon web preview stays its own separate action.
+
 - Inspect authored TypeScript, `ts2zi` output and checked ZIR before each
   target. Select the TypeScript target to inspect `zi2ts` output and reimported
   stages, and open or compare files in the editor.

@@ -2,7 +2,7 @@
   "name": "ziran-language",
   "displayName": "Ziran Language",
   "description": "Ziran language support, generated code preview for every target, and Kryon project preview",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "publisher": "kryonlabs",
   "license": "MIT",
   "icon": "icons/extension.png",
@@ -97,13 +97,8 @@
       "editor/title": [
         {
           "command": "ziran.run",
-          "when": "resourceExtname == .c || resourceExtname == .go || ((resourceExtname == .zi || ((resourceExtname == .ts || resourceExtname == .tsx) && ziran.pipelineSource)) && !ziran.kryonProject)",
+          "when": "resourceExtname == .c || resourceExtname == .go || resourceExtname == .zi || ((resourceExtname == .ts || resourceExtname == .tsx) && ziran.pipelineSource)",
           "group": "navigation@0"
-        },
-        {
-          "command": "kryon.preview",
-          "when": "(resourceExtname == .zi || ((resourceExtname == .ts || resourceExtname == .tsx) && ziran.pipelineSource)) && ziran.kryonProject",
-          "group": "navigation@2"
         }
       ],
       "commandPalette": [

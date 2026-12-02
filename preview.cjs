@@ -69,6 +69,25 @@ async function manifestRoot(start) {
   }
 }
 
+async function nativeRun(start) {
+  let directory = start;
+  try {
+    if (!(await fs.stat(directory)).isDirectory()) directory = path.dirname(directory);
+  } catch { return null; }
+  while (true) {
+    if (await exists(path.join(directory, 'ziran.toml'))) {
+      try {
+        const command = parse(await fs.readFile(path.join(directory, 'ziran.toml'), 'utf8')).run?.command;
+        if (typeof command === 'string' && command.trim()) return { root: directory, command: command.trim() };
+      } catch {}
+      return null;
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
+}
+
 async function isKryonProgram(file) {
   if (!nativeSource(file)) return false;
   let source;
@@ -703,5 +722,5 @@ function activatePreview(context, vscode, onBuild = async () => {}) {
 }
 
 module.exports = { activatePreview, manifestPath, previewHtml, projectEntry,
-  isKryonProgram, prepareStandalonePreview, previewLocation, projectRoot, runCommand,
+  isKryonProgram, nativeRun, prepareStandalonePreview, previewLocation, projectRoot, runCommand,
   safeEnvironment, previewBuild, previewInput, Preview, stopOwnedProcess, zxPageBuild };

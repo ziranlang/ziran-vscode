@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
-const { previewLocation, projectRoot, safeEnvironment } = require('./preview.cjs');
+const { nativeRun, previewLocation, projectRoot, safeEnvironment, stopOwnedProcess } = require('./preview.cjs');
 const { bundleArgs, importingPrograms, mainLine, programEntry, modulePaths, noMainMessage, packageRoot,
   readText, ziranCommand, ziranTool } = require('./targets.cjs');
 const { sourceStem: moduleName } = require('./module-index.cjs');
@@ -116,6 +116,7 @@ class RunPreview {
     this.disposed = false;
     this.running = false;
     this.rerun = false;
+    this.nativeChild = null;
     this.openingStage = false;
     this.revision = 0;
     this.storage = context.globalStorageUri.fsPath;
@@ -152,6 +153,8 @@ class RunPreview {
   retarget(file) {
     if (this.disposed || file === this.file) return;
     if (!this.running) fs.rm(this.workDirectory, { recursive: true, force: true }).catch(() => {});
+    void stopOwnedProcess(this.nativeChild);
+    this.nativeChild = null;
     this.revision++;
     this.file = file;
     this.workDirectory = workDirectoryFor(file, this.buildRoot);
@@ -168,6 +171,7 @@ class RunPreview {
     if (this.disposed) return;
     this.disposed = true;
     clearTimeout(this.timer);
+    void stopOwnedProcess(this.nativeChild);
     for (const disposable of this.disposables) disposable.dispose();
     this.inspector.dispose();
     this.diagnostics.dispose();
@@ -190,6 +194,41 @@ class RunPreview {
     try { await this.inspector.message(message); }
     catch (error) { Object.assign(this.state, { problems: error.message, failed: true }); this.post(); }
     finally { if (opening) this.openingStage = false; }
+  }
+
+  async runNative(route, current = () => true) {
+    const started = Date.now();
+    Object.assign(this.state, { output: '', problems: '', time: '', failed: false,
+      status: `Running ${route.command}…` });
+    this.post();
+    const child = spawn(route.command, { cwd: route.root, env: { ...process.env }, shell: true,
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false, detached: process.platform !== 'win32' });
+    this.nativeChild = child;
+    let output = '';
+    let problems = '';
+    const show = () => {
+      if (!current()) return;
+      Object.assign(this.state, { output, problems });
+      this.post();
+    };
+    child.stdout.setEncoding('utf8').on('data', (data) => { output = (output + data).slice(-1048576); show(); });
+    child.stderr.setEncoding('utf8').on('data', (data) => { problems = (problems + data).slice(-1048576); show(); });
+    const ended = new Promise((resolve) => {
+      child.on('error', (error) => resolve(error.message));
+      child.on('close', (code) => resolve({ code }));
+    });
+    const result = await ended;
+    this.nativeChild = null;
+    if (!current()) return;
+    const time = `${((Date.now() - started) / 1000).toFixed(2)}s`;
+    if (typeof result === 'string') {
+      Object.assign(this.state, { running: false, codeRunning: false, time, failed: true,
+        status: 'Native run failed', problems: result || problems });
+      return;
+    }
+    Object.assign(this.state, { running: false, codeRunning: false, time, output, problems,
+      failed: result.code !== 0,
+      status: result.code ? `Native run failed (exit ${result.code})` : 'Native run finished' });
   }
 
   async runProgram(command, paths, folders, current = () => true) {
@@ -275,6 +314,11 @@ class RunPreview {
     try {
       this.diagnostics.clear();
       const foreign = foreignLanguage(file);
+      const native = await nativeRun(file);
+      if (native) {
+        await this.runNative(native, current);
+        return;
+      }
       if (!foreign) await this.onBuild(file);
       const command = await ziranCommand(file, this.vscode);
       const paths = await modulePaths(file, command, this.vscode);
@@ -355,6 +399,10 @@ function activateRun(context, vscode, onBuild = async () => {}) {
       }
       if (document.isDirty) await document.save();
       const file = document.uri.fsPath;
+      if (await nativeRun(file)) {
+        openPane(file);
+        return;
+      }
       // A Kryon program or project runs live in the Kryon preview.
       if (!foreignLanguage(file) && await previewLocation(file)) {
         await vscode.commands.executeCommand('kryon.preview', document.uri);
