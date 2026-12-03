@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read the converters' current `receipt.json` so C and Go conversion routes
+  can inspect generated sources and run their behavior comparisons.
+
 - Show automatic TS binding failures in Problems and Ziran output, provide
   Refresh TS Bindings, and mark Run/Preview failed when the compiler check fails.
 

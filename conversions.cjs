@@ -197,7 +197,7 @@ async function buildStep(step, input, output, context) {
 
   const tool = await find(step.tool);
   const std = await standard(tool);
-  const receipt = step.tool === 'c2zi' || step.tool === 'go2zi' ? `${step.tool}.json` : '';
+  const receipt = step.tool === 'c2zi' || step.tool === 'go2zi' ? 'receipt.json' : '';
   let result;
   let entry = input.entry;
   let names;

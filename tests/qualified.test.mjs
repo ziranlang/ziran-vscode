@@ -72,6 +72,8 @@ function activate(command) {
     },
     window: {
       createStatusBarItem() { return { ...disposable, show() {}, hide() {} }; },
+      createOutputChannel() { return { ...disposable, appendLine() {} }; },
+      setStatusBarMessage() { return disposable; },
       onDidChangeActiveTextEditor() { return disposable; },
       onDidCloseTerminal() { return disposable; },
       registerCustomEditorProvider() { return disposable; },
