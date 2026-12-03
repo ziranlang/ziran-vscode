@@ -973,11 +973,27 @@ async function sourceView(context, names) {
 async function zirView(context, directory, names) {
   const { command, file, cwd, output } = context;
   // The tool of the toolchain that wrote the ZIR, which a project may pin.
-  const tool = context.typeScriptTools?.inspect || await ziranTool(command, 'zi-inspect', file, context.folders);
+  let tool;
+  if (context.project) {
+    const located = await runCommand(command, ['pkg', 'path', 'ziran'], cwd);
+    if (located.code !== 0) throw new Error(`ZIR inspector: ${problem(located, 'ziran pkg path ziran')}`);
+    const root = located.stdout.trim().split(/\r?\n/).at(-1);
+    if (!root || !path.isAbsolute(root)) throw new Error('ZIR inspector: pinned toolchain path is missing');
+    tool = path.join(root, 'build', 'bin', 'zi-inspect');
+    if (!await executable(tool)) {
+      const built = await runCommand('make', ['-C', root, '-j1', 'build/bin/zi-inspect', 'BUILD_DIR=build'], cwd);
+      if (built.code !== 0 || !await executable(tool)) {
+        throw new Error(`ZIR inspector: ${problem(built, 'build pinned zi-inspect')}`);
+      }
+    }
+  } else {
+    tool = context.typeScriptTools?.inspect || await ziranTool(command, 'zi-inspect', file, context.folders);
+  }
   const listingOf = name => path.join(output, 'zir', `${name}.txt`);
   const inspect = async (name) => {
     const listing = listingOf(name);
-    const inspected = await runToFile(tool || command, [...(tool ? [] : ['inspect']), path.join(directory, name)], cwd, listing);
+    const inspected = await runToFile(tool || command,
+      [...(tool ? [] : ['inspect']), path.join(directory, name)], cwd, listing);
     if (inspected.code !== 0) throw new Error(`ZIR listing: ${problem(inspected, 'ziran inspect')}`);
     return readText(listing);
   };
@@ -1043,16 +1059,19 @@ async function prepareTypeScript(context, directory) {
   if (!std) throw new Error('ts2zi.native.api: cannot locate the toolchain’s standard library');
   const declarations = path.join(path.dirname(directory), 'api');
   const args = ['--typescript', '--out', declarations, '--root', std, path.join(std, 'option.zi')];
-  if (project) args.unshift('api', '--project');
-  const apiTool = project ? command : tools.api;
   const settings = { ZIRAN_FRONTEND_CACHE: '0', ZIRAN_PROFILE: '' };
-  const result = await runCommand(apiTool, args, cwd, settings);
-  if (result.code !== 0) throw new Error(`ts2zi.native.api: ${problem(result, 'zi-api')}`);
   if (project) {
+    // Resolve the package map without turning the standard-library baseline
+    // into a request for every TypeScript implementation in the project.
+    const resolved = await runCommand(command, ['api', '--project', '--typescript-inputs',
+      '--root', std, path.join(std, 'option.zi')], cwd, settings);
+    if (resolved.code !== 0) throw new Error(`ts2zi.native.api: ${problem(resolved, 'zi-api')}`);
     const map = path.join(cwd, 'build', '.ziran', 'module-map.tsv');
     settings.ZIRAN_PACKAGE_MAP = path.join(path.dirname(directory), 'module-map.tsv');
     await fs.copyFile(map, settings.ZIRAN_PACKAGE_MAP);
   }
+  const result = await runCommand(tools.api, args, cwd, settings);
+  if (result.code !== 0) throw new Error(`ts2zi.native.api: ${problem(result, 'zi-api')}`);
   const config = path.join(cwd, 'tsconfig.json');
   const configuration = await exists(config) ? ['--project', config] : ['--root', path.dirname(file)];
   await typeScriptImport(context, tools, directory, path.join(declarations, 'native.d.ts'), configuration, settings);

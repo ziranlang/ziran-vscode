@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep compiler inspection tabs available while running a project's native
+  command. Resolve TypeScript's standard-library baseline separately from
+  project-wide bindings, and build a missing inspector from the pinned toolchain.
+
 - Read the converters' current `receipt.json` so C and Go conversion routes
   can inspect generated sources and run their behavior comparisons.
 

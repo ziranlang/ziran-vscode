@@ -334,8 +334,27 @@ class RunPreview {
           Object.assign(this.state, { problems: this.problemText(this.state.problems), failed: true });
           this.post();
         });
+        // A project run command owns execution; the focused source still owns
+        // its compiler stages. Populate those while the native app is open.
+        const inspected = (async () => {
+          if (checked) await checked;
+          if (!current()) return;
+          const command = await ziranCommand(file, this.vscode);
+          const paths = await modulePaths(file, command, this.vscode);
+          const folders = (this.vscode.workspace.workspaceFolders || []).map(folder => folder.uri.fsPath);
+          const declaration = programEntry(await fs.readFile(file, 'utf8'));
+          const entry = declaration ? `${moduleName(file)}:${declaration.name}` : '';
+          const hasMain = Boolean(entry);
+          const noMain = hasMain ? '' : noMainMessage(file, await importingPrograms(file));
+          if (!current()) return;
+          Object.assign(this.state, { hasMain, entry, noMain });
+          const records = new Map();
+          await this.inspector.inspect({ command, paths, folders, hasMain, entry, noMain, conversions: true,
+            report: result => this.publishConversionDiagnostics(file, records, result) });
+        })().then(() => null, error => error);
         await this.runNative(native, current);
-        if (checked) await checked;
+        const inspectionProblem = await inspected;
+        if (inspectionProblem) throw inspectionProblem;
         return;
       }
       if (!foreign) await this.onBuild(file);
