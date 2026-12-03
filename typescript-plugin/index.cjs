@@ -13,9 +13,30 @@ function projectRoot(file) {
   }
 }
 
-function readManifest(root) {
-  const directory = path.join(root, 'build', '.ziran', 'types');
-  const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+function readManifest(root, projectName) {
+  let directory = path.join(root, 'build', '.ziran', 'types');
+  let manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+  if (manifest.schema_version === 2) {
+    if (!Array.isArray(manifest.contexts) || !manifest.contexts.length) {
+      throw new Error('Expected named TypeScript check contexts');
+    }
+    const relative = value => {
+      if (typeof value !== 'string' || path.isAbsolute(value)) throw new Error('Expected a relative context path');
+      const file = path.resolve(directory, value);
+      if (!file.startsWith(directory + path.sep)) throw new Error('Context path leaves the binding directory');
+      return file;
+    };
+    const configurations = new Map();
+    for (const context of manifest.contexts) {
+      const config = relative(context.config);
+      if (configurations.has(config)) throw new Error(`Duplicate check context configuration: ${config}`);
+      configurations.set(config, relative(context.manifest));
+    }
+    const selected = configurations.get(path.resolve(projectName));
+    if (!selected) throw new Error('This TypeScript project must reference a generated check context configuration');
+    manifest = JSON.parse(fs.readFileSync(selected, 'utf8'));
+    directory = path.dirname(selected);
+  }
   if (manifest.schema_version !== 1 || !Array.isArray(manifest.globals) || !Array.isArray(manifest.resolutions)) {
     throw new Error('Expected TypeScript binding manifest schema_version 1, globals and resolutions');
   }
@@ -53,7 +74,7 @@ module.exports = ({ typescript: ts }) => {
     const root = state.roots.get(file);
     if (!root) return null;
     if (!state.manifests.has(root)) {
-      try { state.manifests.set(root, readManifest(root)); }
+      try { state.manifests.set(root, readManifest(root, state.info.project.getProjectName())); }
       catch (error) {
         report(state, `Bindings unavailable for ${root}: ${error.message}. Run an explicit Ziran check with a compiler that emits TypeScript bindings.`);
         state.manifests.set(root, null);

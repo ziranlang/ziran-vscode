@@ -152,9 +152,15 @@ explicit check; after an edit their cache stays empty until you check or build
 again. Stock TS services continue using the last generated bindings while
 editing. Syntax coloring and snippets remain available.
 
-For stock TS checking, the extension reads the compiler's schema-1
-`build/.ziran/types/manifest.json`. It adds only the listed global declarations
-and resolves each listed import for its exact authored source file. For a
+For stock TS checking, the extension reads the compiler's
+`build/.ziran/types/manifest.json`. Schema 1 describes one native context.
+Projects with `[typescript.contexts.NAME]` use a schema-2 solution with separate
+declarations and TS configurations for each target. Reference its generated
+`tsconfig.ziran.json` from the project's root TS configuration. The extension
+selects bindings by the TS project's exact configuration path, so desktop,
+embedded and web declarations stay in their own contexts. It adds only the
+listed global declarations and resolves each listed import for its exact
+authored source file. For a
 native TS/TSX source, Check, Run, Preview and **Ziran: Refresh TS Bindings** invoke
 `ziran api --typescript --out build/.ziran/types --project FILE`, then refresh
 the TS project. This requires a compiler with declaration emission.
@@ -162,6 +168,10 @@ A failed generation invalidates old mappings. Automatic generation failures
 appear in Problems and the Ziran output channel. Explicit Check returns failure
 to Run and Preview so their status reflects compiler errors. Missing bindings
 leave unresolved imports visible; the extension never fabricates declarations.
+
+Use JSX for UI composition. When program logic consumes a component's immediate
+return value, use an ordinary typed component call; stock TypeScript treats JSX
+expressions as UI composition rather than the component's native return type.
 
 ## Names, hover, and definitions
 

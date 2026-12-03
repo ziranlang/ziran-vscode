@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select native TypeScript bindings from the generated check context matching
+  the editor's actual TypeScript project configuration. Shared desktop and web
+  sources keep their separately checked native types.
+
 - Keep compiler inspection tabs available while running a project's native
   command. Resolve TypeScript's standard-library baseline separately from
   project-wide bindings, and build a missing inspector from the pinned toolchain.
