@@ -160,7 +160,12 @@ declarations and TS configurations for each target. Reference its generated
 selects bindings by the TS project's exact configuration path, so desktop,
 embedded and web declarations stay in their own contexts. It adds only the
 listed global declarations and resolves each listed import for its exact
-authored source file. For a
+authored source file. Inspect selects the checked context that owns the source and matches its
+frontend, then converts its authored roots with the project options, OS, CPU and
+defines. The converter keeps editor solution references and projected declarations
+out of its native discovery inputs. Shared
+sources use the selected platform to distinguish matching contexts; an absent
+or ambiguous context is reported in Generated .zi. For a
 native TS/TSX source, Check, Run, Preview and **Ziran: Refresh TS Bindings** invoke
 `ziran api --typescript --out build/.ziran/types --project FILE`, then refresh
 the TS project. This requires a compiler with declaration emission.

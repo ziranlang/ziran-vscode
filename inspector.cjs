@@ -860,7 +860,7 @@ class TargetInspector {
         const { platform } = await this.choosePlatform({ command, folders });
         if (!current()) return;
         this.post();
-        const pipeline = startPipeline(command, file, path.join(work, 'pipeline'), paths, { ...options, targets: native });
+        const pipeline = startPipeline(command, file, path.join(work, 'pipeline'), paths, { ...options, platform, targets: native });
         await Promise.all(native.map(async target => {
           const result = await buildTarget(command, target, file, work, paths, { ...options, platform, pipeline });
           if (!current()) return;

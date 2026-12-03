@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Inspect TypeScript through its declared native check context, keeping its
+  source roots, operating system, CPU and defines consistent through conversion
+  and build without loading editor solution references.
+
 - Select native TypeScript bindings from the generated check context matching
   the editor's actual TypeScript project configuration. Shared desktop and web
   sources keep their separately checked native types.

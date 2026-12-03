@@ -412,8 +412,8 @@ function sourceArgs(file, paths, project = false) {
 }
 
 function buildArgs(target, file, output, paths, project = false,
-  { exe = false, entry = `${moduleName(file)}:main` } = {}) {
-  const args = ['build', `--target=${target}`, ...sourceArgs(file, paths, project)];
+  { exe = false, entry = `${moduleName(file)}:main`, nativeArguments = [] } = {}) {
+  const args = ['build', `--target=${target}`, ...nativeArguments, ...sourceArgs(file, paths, project)];
   if (exe && target === 'go') args.push('--pkg', 'main');
   if (exe && target !== 'wasm') args.push('--exe');
   if (exe || target === 'wasm') args.push('--entry', entry);
@@ -664,10 +664,10 @@ async function buildC(context) {
   // skip that attempt and name the project's own link path instead.
   const playerLinked = context.kryonApp && hasMain;
   let exe = null;
-  if (hasMain && !playerLinked) exe = await runCommand(command, buildArgs('c', file, output, paths, project, { exe: true, entry: context.entry }), cwd, pipeline?.environment);
+  if (hasMain && !playerLinked) exe = await runCommand(command, buildArgs('c', file, output, paths, project, { exe: true, entry: context.entry, nativeArguments: pipeline?.nativeArguments }), cwd, pipeline?.environment);
   if (!exe || exe.code !== 0) {
     await cleanDirectory(output);
-    const built = await runCommand(command, buildArgs('c', file, output, paths, project), cwd, pipeline?.environment);
+    const built = await runCommand(command, buildArgs('c', file, output, paths, project, { nativeArguments: pipeline?.nativeArguments }), cwd, pipeline?.environment);
     if (built.code !== 0) return failedTarget(context, problem(built, 'ziran build'));
   }
   const views = [...await pipelineViews(context), view('generated', 'C', await textFiles(output, file)),
@@ -688,7 +688,7 @@ async function buildGo(context) {
   const pipeline = typescriptSource(file) ? await context.pipeline() : null;
   if (pipeline && !pipeline.checked) return failedTarget(context, pipeline.message);
   const name = moduleName(file);
-  const built = await runCommand(command, buildArgs('go', file, output, paths, project, { exe: hasMain, entry: context.entry }), cwd, pipeline?.environment);
+  const built = await runCommand(command, buildArgs('go', file, output, paths, project, { exe: hasMain, entry: context.entry, nativeArguments: pipeline?.nativeArguments }), cwd, pipeline?.environment);
   if (built.code !== 0) return failedTarget(context, problem(built, 'ziran build'));
   const views = [...await pipelineViews(context), view('generated', 'Go', await textFiles(output, file))];
   if (!(await exists(path.join(output, 'go.mod')))) {
@@ -743,7 +743,7 @@ async function buildWasm(context) {
   if (pipeline && !pipeline.checked) return failedTarget(context, pipeline.message);
   const name = moduleName(file);
   const artifact = path.join(output, `${name}.wasm`);
-  const built = await runCommand(command, buildArgs('wasm', file, artifact, paths, project, { entry: context.entry }), cwd, pipeline?.environment);
+  const built = await runCommand(command, buildArgs('wasm', file, artifact, paths, project, { entry: context.entry, nativeArguments: pipeline?.nativeArguments }), cwd, pipeline?.environment);
   if (built.code !== 0) {
     const compiler = problem(built, 'ziran build');
     if (context.kryonApp && WASM_SUBSET_GAP.test(compiler)) {
@@ -764,6 +764,7 @@ async function checkedProgram(context, directory) {
   const entry = hasMain ? context.entry : '';
   await fs.rm(directory, { recursive: true, force: true });
   const args = irArgs(file, paths, directory, project, entry, context.frontend);
+  args.splice(1, 0, ...(context.nativeArguments || []));
   const saved = await runCommand(command, args, cwd, context.environment);
   if (saved.code !== 0) throw new Error(`checked IR: ${problem(saved, 'ziran ir')}`);
   const input = path.join(directory, `${moduleName(file)}.zir`);
@@ -1040,9 +1041,11 @@ async function typeScriptTools(context) {
 async function typeScriptImport(context, tools, directory, baseline, configuration, environment) {
   const { file, cwd, paths, frontend = 'zx' } = context;
   const root = path.dirname(file);
-  const args = ['--out', directory, '--check-tool', tools.checker, '--native-globals', baseline,
-    '--api-tool', tools.api, '--native-target', frontend, '--module-path', root,
-    ...configuration, ...paths.flatMap(modulePath => ['--module-path', modulePath]), file];
+  const args = ['--out', directory, '--check-tool', tools.checker,
+    '--native-globals', baseline, '--api-tool', tools.api,
+    '--native-target', frontend, '--module-path', root,
+    ...configuration, ...paths.flatMap(modulePath => ['--module-path', modulePath]),
+    ...(context.typeScriptSources || [file])];
   const result = await runCommand(tools.converter, args, cwd, environment);
   if (result.code !== 0) {
     const error = new Error(`ts2zi: ${problem(result, 'ts2zi')}`);
@@ -1052,13 +1055,77 @@ async function typeScriptImport(context, tools, directory, baseline, configurati
   if (!await exists(path.join(directory, 'sources.map'))) throw new Error('ts2zi.output: missing sources.map');
 }
 
+// The generated leaf identifies a checked context. Conversion uses that
+// context's authored roots and options, not the editor's projected declarations.
+async function typeScriptConfiguration(context) {
+  const { cwd, file, frontend = 'zx', typeScriptContexts = {}, platform } = context;
+  if (!Object.keys(typeScriptContexts).length) {
+    const config = path.join(cwd, 'tsconfig.json');
+    return { configuration: await exists(config) ? ['--project', config] : ['--root', path.dirname(file)],
+      nativeArguments: [] };
+  }
+  const directory = path.join(cwd, 'build', '.ziran', 'types');
+  const index = JSON.parse(await fs.readFile(path.join(directory, 'manifest.json'), 'utf8'));
+  if (index.schema_version !== 2 || !Array.isArray(index.contexts)) {
+    throw new Error('ts2zi.context: named TypeScript check contexts are missing; run Check to generate them');
+  }
+  const source = path.resolve(file);
+  const owned = Object.entries(typeScriptContexts).filter(([, declaration]) =>
+    declaration.sources?.some(entry => path.resolve(cwd, entry) === source)).map(([name]) => name);
+  const candidates = [];
+  for (const row of index.contexts) {
+    const declaration = typeScriptContexts[row.name];
+    if (!declaration || row.target !== frontend || (owned.length && !owned.includes(row.name))) continue;
+    const relative = entry => {
+      if (typeof entry !== 'string' || path.isAbsolute(entry)) throw new Error('ts2zi.context: expected a relative context path');
+      const file = path.resolve(directory, entry);
+      if (!file.startsWith(directory + path.sep)) throw new Error('ts2zi.context: path leaves its binding directory');
+      return file;
+    };
+    const config = relative(row.config);
+    const nativeManifest = relative(row.manifest);
+    const project = JSON.parse(await fs.readFile(config, 'utf8'));
+    if (row.target !== declaration.target || row.target_os !== declaration.target_os ||
+        row.target_cpu !== declaration.target_cpu ||
+        JSON.stringify([...(row.defines || [])].sort()) !== JSON.stringify([...(declaration.defines || [])].sort())) {
+      throw new Error(`ts2zi.context: ${row.name} is stale; run Check to regenerate its bindings`);
+    }
+    const bindings = JSON.parse(await fs.readFile(nativeManifest, 'utf8'));
+    if (bindings.schema_version !== 1 || !Array.isArray(bindings.declarations)) throw new Error(`ts2zi.context: ${row.name} has no checked source graph`);
+    const sources = [...new Set([...project.files.map(entry => path.resolve(path.dirname(config), entry)),
+      ...bindings.declarations.map(entry => entry.source)].filter(typescriptSource))];
+    if (!sources.includes(source)) continue;
+    candidates.push({ row, sources: [...new Set([...declaration.sources.map(entry => path.resolve(cwd, entry)), source])] });
+  }
+  // Shared dependencies may occur in several contexts. The selected platform
+  // disambiguates them; an explicitly owned entry keeps its declared contract.
+  let selected = candidates;
+  if (candidates.length > 1 && platform) {
+    const cpu = { x86_64: 'x64', aarch64: 'arm64', armv7: 'armv7', wasm32: 'wasm32' }[platform.arch];
+    selected = candidates.filter(({ row }) => row.target_os === platform.os && row.target_cpu === cpu);
+  }
+  if (selected.length !== 1) {
+    const names = selected.map(({ row }) => row.name).join(', ');
+    throw new Error(`ts2zi.context: ${path.relative(cwd, file)} requires one checked ${frontend} context${names ? `; matching contexts: ${names}` : ''}`);
+  }
+  const { row, sources } = selected[0];
+  const authored = path.join(cwd, 'tsconfig.json');
+  return { configuration: [...await exists(authored) ? ['--project', authored] : ['--root', path.dirname(file)],
+    '--native-context'], sources, nativeArguments: [
+    '--target-os', row.target_os, '--target-cpu', row.target_cpu,
+    ...(row.defines || []).flatMap(define => ['--define', define]),
+  ] };
+}
+
 async function prepareTypeScript(context, directory) {
   const { command, file, cwd, project } = context;
   const tools = await typeScriptTools(context);
+  const { configuration, nativeArguments, sources } = await typeScriptConfiguration(context);
   const std = process.env.ZIRAN_STD || tools.std;
   if (!std) throw new Error('ts2zi.native.api: cannot locate the toolchain’s standard library');
   const declarations = path.join(path.dirname(directory), 'api');
-  const args = ['--typescript', '--out', declarations, '--root', std, path.join(std, 'option.zi')];
+  const args = ['--typescript', '--out', declarations, '--target', context.frontend || 'zx',
+    ...nativeArguments, '--root', std, path.join(std, 'option.zi')];
   const settings = { ZIRAN_FRONTEND_CACHE: '0', ZIRAN_PROFILE: '' };
   if (project) {
     // Resolve the package map without turning the standard-library baseline
@@ -1072,9 +1139,8 @@ async function prepareTypeScript(context, directory) {
   }
   const result = await runCommand(tools.api, args, cwd, settings);
   if (result.code !== 0) throw new Error(`ts2zi.native.api: ${problem(result, 'zi-api')}`);
-  const config = path.join(cwd, 'tsconfig.json');
-  const configuration = await exists(config) ? ['--project', config] : ['--root', path.dirname(file)];
-  await typeScriptImport(context, tools, directory, path.join(declarations, 'native.d.ts'), configuration, settings);
+  await typeScriptImport({ ...context, typeScriptSources: sources }, tools, directory, path.join(declarations, 'native.d.ts'),
+    [...configuration, ...nativeArguments], settings);
   const files = (await textFiles(directory, file)).filter(item => item.name.endsWith('.zi'));
   if (!files.length) throw new Error('ts2zi.output: missing generated Ziran modules');
   const lines = (await fs.readFile(path.join(directory, 'sources.map'), 'utf8')).split('\n');
@@ -1089,7 +1155,7 @@ async function prepareTypeScript(context, directory) {
       }
     }
   }
-  return { directory, tools, view: { ...view(...IMPORT_STAGE, files), comparisons } };
+  return { directory, tools, nativeArguments, view: { ...view(...IMPORT_STAGE, files), comparisons } };
 }
 
 function compareFiles(current, previous, label, kind, command) {
@@ -1166,7 +1232,7 @@ async function buildPipeline(context) {
     for (const id of wanted.slice(views.length)) {
       views.push(failedView(id, sourceChain(file).find(([item]) => item === id)[1], message));
     }
-    return { views, zx, message, checked, environment };
+    return { views, zx, message, checked, environment, nativeArguments: context.nativeArguments };
   };
   const at = (name) => path.join(output, name);
   await cleanDirectory(output, []);
@@ -1176,6 +1242,7 @@ async function buildPipeline(context) {
       const prepared = await prepareTypeScript(context, at('generated'));
       environment = { ZIRAN_CONVERTED_SOURCES: path.join(prepared.directory, 'sources.map') };
       context.typeScriptTools = prepared.tools;
+      context.nativeArguments = prepared.nativeArguments;
       views.push(prepared.view);
     } catch (error) {
       const failed = failedView(...IMPORT_STAGE, error.message);
@@ -1296,6 +1363,7 @@ async function targetContext(command, file, output, paths, options = {}) {
     cwd: project || path.dirname(file), packageName: manifest?.package?.name,
     kryonApp: manifest?.package?.tool === 'kryon',
     kryonProfiles: manifest?.tool?.kryon?.profiles || {},
+    typeScriptContexts: manifest?.typescript?.contexts || {}, platform: options.platform || null,
     hasMain, entry, noMain, folders: options.folders || [] };
 }
 
