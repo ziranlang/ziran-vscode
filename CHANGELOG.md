@@ -1,6 +1,6 @@
 # Changes
 
-## 0.8.0
+## 0.1.0
 
 - Refocus the extension on the new Zi runtime. The `zi` command (named `tao`
   in older trees) builds `ziran.toml` (or `tao.toml`) projects; **Zi: Build**

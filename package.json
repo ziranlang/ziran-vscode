@@ -2,7 +2,7 @@
   "name": "ziran-language",
   "displayName": "Zi Language",
   "description": "Zi language support for Ziran projects: manifest builds, run, web preview, and .zx module inspection",
-  "version": "0.8.0",
+  "version": "0.1.0",
   "publisher": "kryonlabs",
   "license": "MIT",
   "icon": "icons/extension.png",
