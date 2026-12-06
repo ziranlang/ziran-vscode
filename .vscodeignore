@@ -5,9 +5,7 @@ tests/**
 *.vsix
 package-lock.json
 update_version.sh
-backup/**
-node_modules/wabt/bin/**
 TODO.md
 .npmrc
-typescript-plugin/**
 DONE.md
+backup/**

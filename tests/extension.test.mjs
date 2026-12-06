@@ -1,107 +1,104 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import Module, { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Module from 'node:module';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
+
 const disposable = { dispose() {} };
+const registered = [];
+const providers = [];
 
-test('the extension activates and registers every contributed command', () => {
-  const registered = [];
-  const vscode = {
-    ViewColumn: { Beside: 2 },
-    StatusBarAlignment: { Left: 1 },
-    CodeLens: class {},
-    EventEmitter: class { constructor() { this.event = () => disposable; } fire() {} dispose() {} },
-    SymbolKind: { Function: 11, Struct: 22, Variable: 12 },
-    CompletionItem: class {},
-    CompletionItemKind: { Module: 8 },
-    CodeActionKind: { QuickFix: 'quickfix' },
-    Range: class {},
-    Position: class {},
-    Location: class {},
-    Uri: { file(fsPath) { return { fsPath }; } },
-    commands: {
-      registerCommand(name) { registered.push(name); return disposable; },
-      executeCommand() {},
-    },
-    languages: {
-      createDiagnosticCollection() { return { ...disposable, set() {}, delete() {}, clear() {} }; },
-      registerCodeLensProvider() { return disposable; },
-      registerDocumentSymbolProvider() { return disposable; },
-      registerCompletionItemProvider() { return disposable; },
-      registerDefinitionProvider() { return disposable; },
-      registerHoverProvider() { return disposable; },
-      registerCodeActionsProvider() { return disposable; },
-    },
-    window: {
-      createOutputChannel() { return { ...disposable, appendLine() {}, show() {} }; },
-      setStatusBarMessage() { return disposable; },
-      createStatusBarItem() { return { ...disposable, show() {}, hide() {} }; },
-      onDidChangeActiveTextEditor() { return disposable; },
-      onDidCloseTerminal() { return disposable; },
-      registerCustomEditorProvider() { return disposable; },
-    },
-    workspace: {
-      workspaceFolders: [],
-      textDocuments: [],
-      registerTextDocumentContentProvider() { return disposable; },
-      createFileSystemWatcher() {
-        return { ...disposable, onDidCreate() { return disposable; },
-          onDidDelete() { return disposable; }, onDidChange() { return disposable; } };
-      },
-      getConfiguration() { return { get(_, fallback) { return fallback; } }; },
-      onDidChangeWorkspaceFolders() { return disposable; },
-      onDidChangeConfiguration() { return disposable; },
-      onDidOpenTextDocument() { return disposable; },
-      onDidSaveTextDocument() { return disposable; },
-      onDidCloseTextDocument() { return disposable; },
-    },
+class Position {
+  constructor(line, character) { this.line = line; this.character = character; }
+  translate(lineDelta, characterDelta) {
+    return new Position(this.line + lineDelta, this.character + characterDelta);
+  }
+}
+
+const vscode = {
+  commands: {
+    registerCommand(name) { registered.push(name); return disposable; },
+    executeCommand() {},
+  },
+  window: {
+    createOutputChannel: () => ({ append() {}, appendLine() {}, show() {}, dispose() {} }),
+    registerCustomEditorProvider: (viewType) => { providers.push(viewType); return disposable; },
+    activeTextEditor: undefined,
+    showErrorMessage: async () => undefined,
+    showInformationMessage: async () => undefined,
+    showQuickPick: async () => null,
+    createTerminal: () => ({ show() {}, sendText() {} }),
+  },
+  languages: {
+    createDiagnosticCollection: () => ({ set() {}, delete() {}, clear() {}, dispose() {} }),
+    registerCompletionItemProvider: (languages, provider) => { providers.push(provider); return disposable; },
+  },
+  workspace: {
+    getConfiguration: () => ({ get: () => '' }),
+    workspaceFolders: [],
+  },
+  extensions: { getExtension: () => undefined },
+  env: { openExternal: async () => undefined },
+  Uri: {
+    file: (fsPath) => ({ fsPath }),
+    parse: (value) => ({ value }),
+  },
+  Range: class { constructor(start, end) { this.start = start; this.end = end; } },
+  Position,
+  Diagnostic: class { constructor(range, message, severity) { this.range = range; this.message = message; this.severity = severity; } },
+  DiagnosticSeverity: { Error: 0 },
+  CompletionItem: class { constructor(label, kind) { this.label = label; this.kind = kind; } },
+  CompletionItemKind: { Module: 8 },
+};
+
+const resolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  if (request === 'vscode') return 'vscode-mock';
+  return resolveFilename.call(this, request, ...rest);
+};
+require.cache['vscode-mock'] = { id: 'vscode-mock', filename: 'vscode-mock', loaded: true, exports: vscode };
+const { activate } = require('../extension.cjs');
+
+const subscriptions = [];
+activate({ subscriptions });
+
+test('activation registers the Zi commands, the module viewer, and import completions', () => {
+  assert.deepEqual(registered.slice().sort(), ['zi.build', 'zi.run', 'zi.web']);
+  assert.ok(providers.includes('zi.moduleViewer'));
+  const completions = providers.find((provider) => provider && provider.provideCompletionItems);
+  assert.ok(completions);
+});
+
+test('import completions list manifest modules', async () => {
+  const project = mkdtempSync(path.join(tmpdir(), 'zi-extension-'));
+  const nested = path.join(project, 'examples', 'two-counters');
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(path.join(project, 'ziran.toml'), [
+    '[app]',
+    'id = "examples/two-counters"',
+    'source = "host.tsx"',
+    '',
+    '[modules."ziran/math"]',
+    'source = "../../modules/math/math.ts"',
+    'kind = "library"',
+    '',
+  ].join('\n'));
+  const source = path.join(nested, 'host.tsx');
+  writeFileSync(source, 'import { twice } from "ziran/ma"');
+  const document = {
+    uri: { fsPath: source },
+    lineAt: () => ({ text: 'import { twice } from "ziran/ma"' }),
   };
-  const load = Module._load;
-  Module._load = function (request, ...rest) {
-    return request === 'vscode' ? vscode : load.call(this, request, ...rest);
-  };
+  const position = new Position(0, 30);
   try {
-    require('../extension.cjs').activate({ subscriptions: [] });
+    const completions = providers.find((provider) => provider && provider.provideCompletionItems);
+    const items = await completions.provideCompletionItems(document, position);
+    assert.deepEqual(items.map((item) => item.label), ['ziran/math']);
   } finally {
-    Module._load = load;
-  }
-  const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
-  for (const { command } of manifest.contributes.commands) {
-    assert.ok(registered.includes(command), `${command} is not registered`);
-  }
-});
-
-test('.zi, .zir, and .zx files and the extension itself have icons', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const exists = (file) => readFileSync(new URL(`../${file}`, import.meta.url)).length > 0;
-  assert.ok(exists(manifest.icon));
-  for (const extension of ['.zi', '.zir', '.zx']) {
-    const language = manifest.contributes.languages.find((entry) => entry.extensions.includes(extension));
-    assert.ok(language?.icon, `${extension} has no icon`);
-    assert.ok(exists(language.icon.light) && exists(language.icon.dark));
-  }
-});
-
-test('pipeline files keep their real editors, grammars and snippets', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const editors = new Map(manifest.contributes.customEditors.map((entry) => [entry.viewType, entry]));
-  for (const [viewType, pattern] of [['ziran.zirViewer', '*.zir'], ['ziran.zxViewer', '*.zx']]) {
-    const editor = editors.get(viewType);
-    assert.equal(editor?.selector?.[0]?.filenamePattern, pattern, `${viewType} selects ${pattern}`);
-    assert.equal(editor?.priority, 'default', `${viewType} inspects by default`);
-    assert.ok(manifest.activationEvents.includes(`onCustomEditor:${viewType}`),
-      `${viewType} activates on open`);
-  }
-  // The Ziran grammar colors .zi source only: binary artifacts keep their
-  // inspected editors, and TypeScript sources keep the built-in language.
-  assert.deepEqual(manifest.contributes.grammars.map((grammar) => grammar.language), ['ziran']);
-  const snippets = manifest.contributes.snippets;
-  assert.deepEqual(snippets.map((entry) => entry.language).sort(),
-    ['typescript', 'typescriptreact', 'ziran']);
-  for (const entry of snippets) {
-    const parsed = JSON.parse(readFileSync(new URL(`../${entry.path}`, import.meta.url), 'utf8'));
-    assert.ok(Object.keys(parsed).length > 0, `${entry.path} has snippets`);
+    rmSync(project, { recursive: true, force: true });
   }
 });

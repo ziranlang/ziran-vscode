@@ -1,8 +1,8 @@
 {
   "name": "ziran-language",
-  "displayName": "Ziran Language",
-  "description": "Ziran language support, generated code preview for every target, and Kryon project preview",
-  "version": "0.7.12",
+  "displayName": "Zi Language",
+  "description": "Zi language support for Ziran projects: manifest builds, run, web preview, and .zx module inspection",
+  "version": "0.8.0",
   "publisher": "kryonlabs",
   "license": "MIT",
   "icon": "icons/extension.png",
@@ -18,43 +18,18 @@
   ],
   "main": "./extension.cjs",
   "activationEvents": [
-    "onLanguage:ziran",
-    "onLanguage:c",
-    "onLanguage:go",
-    "onLanguage:typescript",
-    "onLanguage:typescriptreact",
-    "onCommand:kryon.preview",
-    "onCommand:ziran.run",
-    "workspaceContains:kryon.toml",
-    "onCustomEditor:ziran.zirViewer",
-    "onCustomEditor:ziran.zxViewer",
-    "workspaceContains:ziran.toml"
+    "workspaceContains:**/ziran.toml",
+    "workspaceContains:**/tao.toml",
+    "onCommand:zi.build",
+    "onCommand:zi.run",
+    "onCommand:zi.web",
+    "onCustomEditor:zi.moduleViewer"
   ],
   "contributes": {
-    "typescriptServerPlugins": [
-      {
-        "name": "ziran-typescript-plugin",
-        "enableForWorkspaceTypeScriptVersions": true,
-        "languages": [
-          "typescript",
-          "typescriptreact"
-        ]
-      }
-    ],
     "customEditors": [
       {
-        "viewType": "ziran.zirViewer",
-        "displayName": "Ziran ZIR Module",
-        "selector": [
-          {
-            "filenamePattern": "*.zir"
-          }
-        ],
-        "priority": "default"
-      },
-      {
-        "viewType": "ziran.zxViewer",
-        "displayName": "Ziran ZX Bundle",
+        "viewType": "zi.moduleViewer",
+        "displayName": "Zi Module",
         "selector": [
           {
             "filenamePattern": "*.zx"
@@ -63,175 +38,11 @@
         "priority": "default"
       }
     ],
-    "snippets": [
-      {
-        "language": "ziran",
-        "path": "./snippets/ziran.json"
-      },
-      {
-        "language": "typescript",
-        "path": "./snippets/native.json"
-      },
-      {
-        "language": "typescriptreact",
-        "path": "./snippets/native.json"
-      }
-    ],
-    "commands": [
-      {
-        "command": "ziran.run",
-        "title": "Ziran: Run",
-        "icon": "$(play)"
-      },
-      {
-        "command": "kryon.preview",
-        "title": "Kryon: Preview",
-        "icon": "$(play)"
-      },
-      {
-        "command": "ziran.check",
-        "title": "Ziran: Check Current File"
-      },
-      {
-        "command": "ziran.refreshTypeScriptBindings",
-        "title": "Ziran: Refresh TS Bindings"
-      }
-    ],
-    "menus": {
-      "editor/title": [
-        {
-          "command": "ziran.run",
-          "when": "resourceExtname == .c || resourceExtname == .go || resourceExtname == .zi || ((resourceExtname == .ts || resourceExtname == .tsx) && ziran.pipelineSource)",
-          "group": "navigation@0"
-        }
-      ],
-      "commandPalette": [
-        {
-          "command": "kryon.preview",
-          "when": "ziran.kryonProject"
-        },
-        {
-          "command": "ziran.refreshTypeScriptBindings",
-          "when": "ziran.pipelineSource && (resourceExtname == .ts || resourceExtname == .tsx)"
-        }
-      ]
-    },
-    "configuration": {
-      "title": "Ziran",
-      "properties": {
-        "ziran.command": {
-          "type": "string",
-          "default": "",
-          "description": "Path to the ziran command used to check files, generate code, and inspect .zir files. Empty uses a Ziran checkout above the file or beside the workspace, then ~/.local/bin/ziran, then PATH."
-        },
-        "ziran.previewTargets": {
-          "scope": "resource",
-          "type": "array",
-          "default": [
-            "c",
-            "go",
-            "wasm",
-            "native"
-          ],
-          "items": {
-            "type": "string",
-            "enum": [
-              "c",
-              "go",
-              "wasm",
-              "zx",
-              "native",
-              "typescript"
-            ],
-            "enumDescriptions": [
-              "Generated C, the assembly the C compiler emits for it, and the executable",
-              "Generated Go, Go's own (Plan 9) assembly, and the executable",
-              "WebAssembly text and the .wasm binary",
-              "Legacy setting alias for Native; ZX is now a stage within Native, not a separate target",
-              "Direct native lowering of ZX: the whole ELF as assembly and as bytes",
-              "TS exported from checked ZIR, then reimported with ts2zi"
-            ]
-          },
-          "uniqueItems": true,
-          "description": "Targets the Run pane and the Kryon preview build and inspect. Each shows the shared stages (Source, LIR, Optimized, ZX) and then its own output in tabs; the checkboxes update this setting."
-        },
-        "ziran.previewPlatform": {
-          "scope": "resource",
-          "type": "string",
-          "default": "x86_64-linux",
-          "description": "Platform the Native target lowers ZX to and Run runs on, such as x86_64-linux, x86_64-windows (under Wine), aarch64-android or armv7-android (on a device through adb) or wasm32 (in Node). The Platform dropdown lists the toolchain's platforms, with each gap by name, and updates this setting."
-        },
-        "ziran.adbCommands": {
-          "type": "array",
-          "default": [
-            "adb"
-          ],
-          "items": {
-            "type": "string"
-          },
-          "description": "How to reach adb for ARM platforms, tried in order, such as \"adb\" or \"ssh user@host adb\" for a device attached to another machine. The first attached device with the platform's Android ABI runs the program."
-        },
-        "ziran.packagePaths": {
-          "type": "object",
-          "default": {},
-          "additionalProperties": {
-            "type": "string"
-          },
-          "markdownDescription": "Package checkouts for `#import \"NAME/module\"` in files outside a Ziran project, such as `{ \"kryon\": \"../kryon\" }`. Each becomes `--module-path NAME=DIR` for its module roots. Unlisted packages are found as `NAME/` or `ORG/NAME/` beside the file, its parent folders or an open folder."
-        },
-        "ziran.modulePaths": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "description": "Additional module directories, relative to a workspace folder or absolute. Workspace modules and a sibling Ziran std directory are found automatically."
-        },
-        "ziran.kryonCommand": {
-          "type": "string",
-          "default": "",
-          "description": "Path to the kryon launcher for project previews. Empty uses ~/.local/bin/kryon when present, then PATH."
-        },
-        "ziran.previewProfile": {
-          "type": "string",
-          "default": "",
-          "description": "Canvas profile for the interactive Kryon preview. Empty selects portable_web, then web, then another canvas profile."
-        }
-      }
-    },
     "languages": [
       {
-        "id": "ziran",
+        "id": "zi-bundle",
         "aliases": [
-          "Ziran",
-          "zi"
-        ],
-        "extensions": [
-          ".zi"
-        ],
-        "configuration": "./language-configuration.json",
-        "icon": {
-          "light": "./icons/zi.svg",
-          "dark": "./icons/zi.svg"
-        }
-      },
-      {
-        "id": "ziran-module",
-        "aliases": [
-          "Ziran ZIR Module"
-        ],
-        "extensions": [
-          ".zir"
-        ],
-        "icon": {
-          "light": "./icons/zir.svg",
-          "dark": "./icons/zir.svg"
-        }
-      },
-      {
-        "id": "ziran-bundle",
-        "aliases": [
-          "Ziran Bundle"
+          "Zi Module"
         ],
         "extensions": [
           ".zx"
@@ -242,30 +53,64 @@
         }
       }
     ],
-    "grammars": [
+    "commands": [
       {
-        "language": "ziran",
-        "scopeName": "source.ziran",
-        "path": "./syntaxes/ziran.tmLanguage.json"
+        "command": "zi.build",
+        "title": "Zi: Build"
+      },
+      {
+        "command": "zi.run",
+        "title": "Zi: Run",
+        "icon": "$(play)"
+      },
+      {
+        "command": "zi.web",
+        "title": "Zi: Web Preview",
+        "icon": "$(browser)"
       }
-    ]
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "zi.run",
+          "when": "resourceFilename == ziran.toml || resourceFilename == tao.toml",
+          "group": "navigation@0"
+        }
+      ]
+    },
+    "commandPalette": [
+      {
+        "command": "zi.build",
+        "when": "zi.project"
+      },
+      {
+        "command": "zi.run",
+        "when": "zi.project"
+      },
+      {
+        "command": "zi.web",
+        "when": "zi.project"
+      }
+    ],
+    "configuration": {
+      "title": "Zi",
+      "properties": {
+        "zi.command": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the zi command used to build, run, and preview projects. Empty finds a checkout's build/zi (build/tao in older trees) above the manifest or beside the workspace, then ~/.local/bin/zi, then PATH."
+        }
+      }
+    }
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "package": "vsce package",
-    "test:laws": "env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS -u SESSION_MANAGER HARMONY_DESKTOP_RECOVERY=0 xvfb-run -a node tests/laws-browser.mjs",
-    "test:preview": "env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS -u SESSION_MANAGER HARMONY_DESKTOP_RECOVERY=0 xvfb-run -a node tests/preview-browser.mjs",
-    "test:run": "env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS -u SESSION_MANAGER HARMONY_DESKTOP_RECOVERY=0 xvfb-run -a node tests/run-browser.mjs"
+    "package": "vsce package"
   },
   "devDependencies": {
-    "@vscode/vsce": "^3.6.0",
-    "playwright-core": "^1.65.0"
+    "@vscode/vsce": "^3.6.0"
   },
   "dependencies": {
-    "ziran-typescript-plugin": "file:./typescript-plugin",
-    "@iarna/toml": "^2.2.5",
-    "vscode-oniguruma": "^2.0.1",
-    "vscode-textmate": "^9.3.2",
-    "wabt": "1.0.39"
+    "@iarna/toml": "^2.2.5"
   }
 }
