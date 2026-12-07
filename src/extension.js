@@ -33,7 +33,7 @@ function activate(context) {
   });
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(document=>preview.changed(document.uri)));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event=>{
-    if(event.affectsConfiguration('ziran.command') && preview.source) void preview.open(preview.source);
+    if(event.affectsConfiguration('ziran.command') && preview.source) void preview.open(preview.source,{focus:false}).catch(error=>channel.appendLine(error.message));
   }));
 }
 function deactivate() {}

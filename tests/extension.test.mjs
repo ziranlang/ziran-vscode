@@ -45,13 +45,15 @@ test('C compiler line and column diagnostics point at the source',()=>{
  assert.match(diagnostic.message,/TS2322/);assert.equal(diagnostic.source,'Ziran');
 });
 test('sidebar loads its built app directly and escapes compiler failures',async()=>{
- const provider=providers.get('ziran.preview'),view={webview:{cspSource:'https://preview.invalid',asWebviewUri:uri=>({toString:()=> 'https://preview.invalid'+uri.fsPath})},onDidDispose(){return disposable;}};
+ const provider=providers.get('ziran.preview'),view={webview:{onDidReceiveMessage(){return disposable;},cspSource:'https://preview.invalid',asWebviewUri:uri=>({toString:()=> 'https://preview.invalid'+uri.fsPath})},onDidDispose(){return disposable;}};
  await provider.resolveWebviewView(view);assert.match(view.webview.html,/Open app.tsx/);
  const output=path.join(scratch,'web');mkdirSync(output);
  writeFileSync(path.join(output,'index.html'),'<!doctype html><html><body><script type="module" src="./main.js"></script></body></html>');
  provider.root=output;provider.source='/tmp/app.tsx';await provider.render();
  assert.match(view.webview.html,/<base href="https:\/\/preview\.invalid/);
  assert.match(view.webview.html,/main\.js\?revision=/);
+ assert.match(view.webview.html,/unhandledrejection/);
+ assert.match(view.webview.html,/acquireVsCodeApi/);
  assert.deepEqual(view.webview.options.localResourceRoots,[{fsPath:output}]);
  provider.error='<script>invalid</script>';await provider.render();assert.ok(!view.webview.html.includes('<script>invalid'));
  assert.match(view.webview.html,/&lt;script&gt;invalid/);assert.ok(!view.webview.html.includes('<iframe'));

@@ -1,10 +1,12 @@
 # Ziran for VS Code
 
 Open `app.tsx` and click the ▶ button, or run **Ziran: Preview App**. The app
-runs in the Ziran sidebar. Its TypeScript/TSX compiles through the Ziran C
-compiler to ZX; the browser host displays that same module. Saving a source,
-stylesheet or imported resource rebuilds the selected app. Build errors appear
-in Problems and replace the preview until fixed.
+runs in the Ziran view in the right (Secondary) Sidebar. Its TypeScript/TSX
+compiles through the Ziran C compiler to ZX; the browser host displays that same
+module. Saving a source,
+stylesheet or imported resource rebuilds the selected app without taking focus
+from your editor. Build and runtime errors appear in the preview and Ziran
+output; compiler diagnostics also appear in Problems.
 
 **Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it in
 the native host from a terminal. Sources run directly without a manifest.
@@ -20,6 +22,8 @@ be found above the source or workspace. ZX/native compilation needs a C compiler
 and Make. Preview packaging also needs Node 22.18+ and the checkout's `npm ci`.
 Generated preview files live under the extension's storage in `build/`. The app
 loads directly in the sidebar webview; no local server is started.
+
+Requires VS Code 1.106 or newer.
 
 Development: `npm ci`, `npm test`, `npm run package`. The extension identifier
 is `ziranlang.ziran`. Ordinary changes are recorded under Unreleased.

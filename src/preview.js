@@ -7,11 +7,15 @@ const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;
-    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=null;this.error=null;this.revision=0;
+    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=null;this.error=null;this.loading=false;this.revision=0;
   }
   async resolveWebviewView(view) {
     this.view=view;
-    view.onDidDispose(()=>{this.view=null;});
+    this.context.subscriptions.push(view.onDidDispose(()=>{if(this.view===view) this.view=null;}));
+    this.context.subscriptions.push(view.webview.onDidReceiveMessage(message=>{
+      if(message?.type==='runtime-error' && typeof message.message==='string')
+        this.channel.appendLine(`Preview runtime error: ${message.message}`);
+    }));
     await this.render();
   }
   async render() {
@@ -19,45 +23,67 @@ class Preview {
     const view=this.view,webview=view.webview,nonce=randomBytes(16).toString('hex');
     view.description=this.source ? path.basename(this.source) : '';
     webview.options={enableScripts:true,localResourceRoots:this.root ? [vscode.Uri.file(this.root)] : []};
-    if(this.error || !this.root) {
-      webview.html=`<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.error || 'Open app.tsx and run Ziran: Preview App.')}</p></body></html>`;
+    if(this.loading || this.error || !this.root) {
+      webview.html=`<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.loading ? `Building ${path.basename(this.source)}…` : this.error || 'Open app.tsx and run Ziran: Preview App.')}</p></body></html>`;
       return;
     }
     const base=webview.asWebviewUri(vscode.Uri.file(this.root+path.sep)).toString();
     const csp=webview.cspSource;
     const policy=`default-src 'none'; img-src ${csp} data: blob:; script-src ${csp} 'nonce-${nonce}'; style-src ${csp} 'unsafe-inline'; connect-src ${csp} https: http:; font-src ${csp} data:`;
-    let html=await fs.readFile(path.join(this.root,'index.html'),'utf8');
+    const root=this.root,revision=this.revision;
+    let html=await fs.readFile(path.join(root,'index.html'),'utf8');
     html=html.replace(/<html\b[^>]*>/i,tag=>`${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}">`)
       .replace(/<script\b/g,`<script nonce="${nonce}"`)
-      .replace(/src="\.\/main\.js"/g,`src="${escapeHtml(base+'main.js?revision='+this.revision)}"`);
-    if(this.view===view && !this.disposed) webview.html=html;
+      .replace(/src="\.\/main\.js"/g,`src="${escapeHtml(base+'main.js?revision='+revision)}"`);
+    const report=`<script nonce="${nonce}">
+      const editor=acquireVsCodeApi();
+      function report(error){
+        const message=error instanceof Error ? error.stack || error.message : String(error);
+        editor.postMessage({type:'runtime-error',message});
+        let notice=document.getElementById('ziran-preview-error');
+        if(!notice){notice=document.createElement('pre');notice.id='ziran-preview-error';notice.setAttribute('role','alert');notice.style.cssText='white-space:pre-wrap;padding:12px;color:var(--vscode-errorForeground);background:var(--vscode-editor-background)';document.body.prepend(notice);}
+        notice.textContent=message;
+      }
+      addEventListener('error',event=>report(event.error || event.message));
+      addEventListener('unhandledrejection',event=>report(event.reason));
+    </script>`;
+    html=html.replace(/<body\b[^>]*>/i,tag=>tag+report);
+    if(this.view===view && this.root===root && this.revision===revision && !this.loading && !this.error && !this.disposed) webview.html=html;
   }
-  async open(source) {
+  async open(source,{focus=true}={}) {
     if(this.disposed) return;
     this.pending=source;
     if(!this.running) this.running=this.buildPending().finally(()=>{this.running=null;});
+    if(focus && !this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
     await this.running;
-    if(!this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
   }
   async buildPending() {
     while(this.pending && !this.disposed) {
       const source=this.pending;this.pending=null;this.source=source;
       const hash=createHash('sha256').update(source).digest('hex').slice(0,16);
       const output=path.join(this.context.globalStorageUri.fsPath,'build',hash);
-      const command=compilerFor(source);
-      const directory=path.isAbsolute(command) ? path.dirname(command) : path.dirname(source);
-      this.watchRoot=path.basename(directory)==='build' ? path.dirname(directory) : directory;
+      this.loading=true;this.error=null;
       try {
+        await this.render();
+        const command=compilerFor(source);
+        const directory=path.isAbsolute(command) ? path.dirname(command) : path.dirname(source);
+        this.watchRoot=path.basename(directory)==='build' ? path.dirname(directory) : directory;
         this.channel.appendLine(`$ ${command} build ${source} --target web -o ${output}`);
         const result=await runCompiler(command,['build',source,'--target','web','-o',output],path.dirname(source));
         if(this.disposed) break;
         this.channel.append(result.stdout);this.channel.append(result.stderr);
         collectDiagnostics(result.stderr,path.dirname(source),this.diagnostics);
         if(result.code!==0) throw Error(result.stderr.trim() || 'Ziran build failed. See the Ziran output channel.');
+        const info=await runCompiler(command,['inspect',path.join(output,'app.zx')],path.dirname(source));
+        if(info.code!==0) throw Error(info.stderr.trim() || 'Cannot inspect the built ZX module.');
+        const {view}=JSON.parse(info.stdout);
+        if(!Number.isInteger(view) || view<0)
+          throw Error('This module has no default UI export. Preview an app entry that exports a UI element or a zero-argument UI component.');
         await fs.access(path.join(output,'index.html'));
         if(this.pending) continue;
         this.root=output;this.error=null;this.revision++;
-      } catch(error) {this.error=error.message;}
+      } catch(error) {this.error=error.message;this.channel.appendLine(`Preview build error: ${error.message}`);}
+      finally {this.loading=false;}
       await this.render();
     }
   }
@@ -65,7 +91,7 @@ class Preview {
     if(!this.source || !/\.(tsx?|css|txt|png|webp|zx)$/.test(uri.fsPath)) return;
     if(uri.fsPath!==this.source && !uri.fsPath.startsWith(this.watchRoot+path.sep)) return;
     clearTimeout(this.timer);
-    this.timer=setTimeout(()=>void this.open(this.source),150);
+    this.timer=setTimeout(()=>void this.open(this.source,{focus:false}).catch(error=>this.channel.appendLine(error.message)),150);
   }
   dispose() {
     this.disposed=true;this.pending=null;clearTimeout(this.timer);

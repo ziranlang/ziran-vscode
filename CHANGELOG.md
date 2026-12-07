@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open app previews in the right Secondary Sidebar (VS Code 1.106+).
+- Keep editor focus on save, report runtime errors, and reject modules with no UI entry instead of showing an empty preview.
 - Rename the extension to Ziran and remove obsolete language/manifest metadata.
 - Run TSX apps directly in a dedicated sidebar with save-to-rebuild and compiler diagnostics.
 - Use the C compiler for source builds and current ZX module inspection.
