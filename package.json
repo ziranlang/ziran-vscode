@@ -1,35 +1,52 @@
 {
-  "name": "ziran-language",
-  "displayName": "Zi Language",
-  "description": "Zi language support for Ziran projects: manifest builds, run, web preview, and .zx module inspection",
+  "name": "ziran",
+  "displayName": "Ziran",
+  "description": "Build portable ZX modules and preview TypeScript/TSX apps directly in the sidebar.",
   "version": "0.1.0",
-  "publisher": "kryonlabs",
+  "publisher": "ziranlang",
   "license": "MIT",
   "icon": "icons/extension.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ziranlang/ziran-vscode.git"
+    "url": "https://git.waozi.xyz/ziran/ziran-vscode.git"
   },
   "engines": {
     "vscode": "^1.80.0"
   },
   "categories": [
-    "Programming Languages"
+    "Other",
+    "Visualization"
   ],
-  "main": "./extension.cjs",
+  "main": "./src/extension.js",
   "activationEvents": [
-    "workspaceContains:**/ziran.toml",
-    "workspaceContains:**/tao.toml",
-    "onCommand:zi.build",
-    "onCommand:zi.run",
-    "onCommand:zi.web",
-    "onCustomEditor:zi.moduleViewer"
+    "onLanguage:typescriptreact",
+    "workspaceContains:**/app.tsx",
+    "onView:ziran.preview",
+    "onCustomEditor:ziran.moduleViewer"
   ],
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ziran",
+          "title": "Ziran",
+          "icon": "icons/zx.svg"
+        }
+      ]
+    },
+    "views": {
+      "ziran": [
+        {
+          "type": "webview",
+          "id": "ziran.preview",
+          "name": "App"
+        }
+      ]
+    },
     "customEditors": [
       {
-        "viewType": "zi.moduleViewer",
-        "displayName": "Zi Module",
+        "viewType": "ziran.moduleViewer",
+        "displayName": "ZX Module",
         "selector": [
           {
             "filenamePattern": "*.zx"
@@ -40,9 +57,9 @@
     ],
     "languages": [
       {
-        "id": "zi-bundle",
+        "id": "ziran-module",
         "aliases": [
-          "Zi Module"
+          "ZX Module"
         ],
         "extensions": [
           ".zx"
@@ -55,50 +72,55 @@
     ],
     "commands": [
       {
-        "command": "zi.build",
-        "title": "Zi: Build"
-      },
-      {
-        "command": "zi.run",
-        "title": "Zi: Run",
+        "command": "ziran.preview",
+        "title": "Ziran: Preview App",
         "icon": "$(play)"
       },
       {
-        "command": "zi.web",
-        "title": "Zi: Web Preview",
-        "icon": "$(browser)"
+        "command": "ziran.build",
+        "title": "Ziran: Build"
+      },
+      {
+        "command": "ziran.run",
+        "title": "Ziran: Run Native",
+        "icon": "$(run)"
+      },
+      {
+        "command": "ziran.refreshPreview",
+        "title": "Ziran: Refresh Preview",
+        "icon": "$(refresh)"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "zi.run",
-          "when": "resourceFilename == ziran.toml || resourceFilename == tao.toml",
+          "command": "ziran.preview",
+          "when": "resourceScheme == file && resourceExtname == .tsx",
           "group": "navigation@0"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "ziran.preview",
+          "when": "resourceScheme == file && resourceExtname == .tsx",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "ziran.refreshPreview",
+          "when": "view == ziran.preview",
+          "group": "navigation"
         }
       ]
     },
-    "commandPalette": [
-      {
-        "command": "zi.build",
-        "when": "zi.project"
-      },
-      {
-        "command": "zi.run",
-        "when": "zi.project"
-      },
-      {
-        "command": "zi.web",
-        "when": "zi.project"
-      }
-    ],
     "configuration": {
-      "title": "Zi",
+      "title": "Ziran",
       "properties": {
-        "zi.command": {
+        "ziran.command": {
           "type": "string",
           "default": "",
-          "description": "Path to the zi command used to build, run, and preview projects. Empty finds a checkout's build/zi (build/tao in older trees) above the manifest or beside the workspace, then ~/.local/bin/zi, then PATH."
+          "description": "Path to the Ziran C compiler command. Empty finds ziran or build/ziran-compile above the source or workspace, then ~/.local/bin/ziran or PATH."
         }
       }
     }
@@ -110,7 +132,10 @@
   "devDependencies": {
     "@vscode/vsce": "^3.6.0"
   },
-  "dependencies": {
-    "@iarna/toml": "^2.2.5"
-  }
+  "keywords": [
+    "zx",
+    "tsx",
+    "native",
+    "preview"
+  ]
 }

@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- Rename the extension to Ziran and remove obsolete language/manifest metadata.
+- Run TSX apps directly in a dedicated sidebar with save-to-rebuild and compiler diagnostics.
+- Use the C compiler for source builds and current ZX module inspection.
+- Remove the legacy CLI, manifest completion and TAO1/AO01 parser.
+
 ## 0.1.0
 
 - Refocus the extension on the new Zi runtime. The `zi` command (named `tao`

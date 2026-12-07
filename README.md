@@ -1,53 +1,25 @@
-# Zi Language for VS Code
+# Ziran for VS Code
 
-Editor support for the new Zi runtime (the `tao` tree): `ziran.toml` projects,
-TypeScript/TSX sources, `.zx` module images, and the `zi` command line.
-VS Code keeps its built-in TypeScript language for `.ts`/`.tsx`; this extension
-adds the parts the compiler owns instead.
+Open `app.tsx` and click the ▶ button, or run **Ziran: Preview App**. The app
+runs in the Ziran sidebar. Its TypeScript/TSX compiles through the Ziran C
+compiler to ZX; the browser host displays that same module. Saving a source,
+stylesheet or imported resource rebuilds the selected app. Build errors appear
+in Problems and replace the preview until fixed.
 
-## Commands
+**Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it in
+the native host from a terminal. Sources run directly without a manifest.
+Opening a `.zx` image shows its modules, typed exports, functions, entry points,
+services, size and hash, using the compiler's own inspector.
 
-All commands look for the nearest `ziran.toml` (or `tao.toml`) above the active
-file, then across the workspace, and ask which project to use when several
-exist.
+TypeScript and TSX keep VS Code's built-in languages. This extension adds Ziran
+builds, app previews and ZX inspection; it does not register a Ziran source
+language.
 
-- **Zi: Build** runs `zi build <manifest>` and reports compiler errors
-  (`path:line: message`) in Problems.
-- **Zi: Run** runs `zi run <manifest>` in a terminal; the native window opens
-  from that terminal.
-- **Zi: Web Preview** runs `zi web <manifest>`, serves the generated
-  `build/web` folder on a local port, and opens it in the Simple Browser
-  (falls back to the system browser when Simple Browser is unavailable).
+Set `ziran.command` to the replacement checkout's `ziran` command when it cannot
+be found above the source or workspace. ZX/native compilation needs a C compiler
+and Make. Preview packaging also needs Node 22.18+ and the checkout's `npm ci`.
+Generated preview files live under the extension's storage in `build/`. The app
+loads directly in the sidebar webview; no local server is started.
 
-The ▶ button in the editor title bar runs the project of the open manifest.
-
-## Zi Module editor
-
-Opening any `.zx` image shows what the module actually contains: its id, kind
-(app or library), image version, size, sha256, and the module prefix's imports
-(with their kind: app, library or wildcard) and exports (with arity,
-visibility and code size). The editor never invents text for binary content.
-
-## Import completions
-
-Inside a project, extension-less imports such as `import { twice } from
-"ziran/math"` complete the module ids declared by the project manifest.
-
-## Settings
-
-- `zi.command`: path to the `zi` command. Empty finds a checkout's
-  `build/zi` (or `build/tao` in older trees) above the manifest or beside the
-  workspace, then `~/.local/bin/zi`, then `PATH`.
-
-## Development
-
-```sh
-npm ci                # install dependencies pinned by package-lock.json
-npm test              # unit suite: node --test tests/*.test.mjs
-npm run package       # vsce package
-```
-
-Version lives in `package.json` and is bumped with `./update_version.sh`.
-Release: GitHub Actions uploads a VSIX from every build; maintainers publish
-with the workflow's **Run workflow** button and **Publish GitHub Release**.
-Install locally: `code --install-extension ziran-language-*.vsix`.
+Development: `npm ci`, `npm test`, `npm run package`. The extension identifier
+is `ziranlang.ziran`. Ordinary changes are recorded under Unreleased.
