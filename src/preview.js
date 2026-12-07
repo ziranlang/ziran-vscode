@@ -52,9 +52,19 @@ class Preview {
   }
   async open(source,{focus=true}={}) {
     if(this.disposed) return;
+    if(focus) {
+      // Finish rendering before moving a view that VS Code may dispose and recreate.
+      await this.running;
+      if(this.disposed) return;
+      await vscode.commands.executeCommand('vscode.moveViews',{
+        viewIds:['ziran.preview'],destinationId:'workbench.view.extension.ziran'
+      });
+      await vscode.commands.executeCommand('workbench.view.extension.ziran.resetViewContainerLocation');
+      await vscode.commands.executeCommand('ziran.preview.focus');
+    }
+    if(this.disposed) return;
     this.pending=source;
     if(!this.running) this.running=this.buildPending().finally(()=>{this.running=null;});
-    if(focus && !this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
     await this.running;
   }
   async buildPending() {
