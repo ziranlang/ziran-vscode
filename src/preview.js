@@ -48,7 +48,11 @@ class Preview {
         if(!notice){notice=document.createElement('pre');notice.id='ziran-preview-error';notice.setAttribute('role','alert');notice.style.cssText='white-space:pre-wrap;padding:12px;color:var(--vscode-errorForeground);background:var(--vscode-editor-background)';document.body.prepend(notice);}
         notice.textContent=message;
       }
-      addEventListener('error',event=>report(event.error || event.message));
+      addEventListener('error',event=>{
+        if(event instanceof ErrorEvent) report(event.error || event.message);
+        else if(event.target instanceof HTMLScriptElement)
+          report('Cannot load preview script: '+event.target.src);
+      },true);
       addEventListener('unhandledrejection',event=>report(event.reason));
     </script>`;
     html=html.replace(/<body\b[^>]*>/i,tag=>tag+report);
