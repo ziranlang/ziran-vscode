@@ -52,6 +52,7 @@ test('sidebar loads its built app directly and escapes compiler failures',async(
  writeFileSync(path.join(output,'index.html'),'<!doctype html><html><body><script type="module" src="./main.js"></script></body></html>');
  provider.root=output;provider.source='/tmp/app.tsx';await provider.render();
  assert.match(view.webview.html,/<base href="https:\/\/preview\.invalid/);
+  assert.match(view.webview.html,/<style nonce="[a-f0-9]+">html,body\{margin:0;padding:0\}<\/style>/);
  assert.match(view.webview.html,/main\.js\?revision=/);
  assert.match(view.webview.html,/unhandledrejection/);
  assert.match(view.webview.html,/acquireVsCodeApi/);

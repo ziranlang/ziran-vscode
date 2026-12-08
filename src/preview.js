@@ -34,7 +34,9 @@ class Preview {
     const policy=`default-src 'none'; img-src ${csp} data: blob:; script-src ${csp} 'nonce-${nonce}'; style-src ${csp} 'unsafe-inline'; connect-src ${csp} https: http:; font-src ${csp} data:`;
     const root=this.root,revision=this.revision;
     let html=await fs.readFile(path.join(root,'index.html'),'utf8');
-    html=html.replace(/<html\b[^>]*>/i,tag=>`${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}">`)
+    // VS Code's webview stylesheet adds body padding. App viewport measurements
+    // must describe the space the app can actually use, as in its browser host.
+    html=html.replace(/<html\b[^>]*>/i,tag=>`${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><style nonce="${nonce}">html,body{margin:0;padding:0}</style>`)
       .replace(/<script\b/g,`<script nonce="${nonce}"`)
       .replace(/src="\.\/main\.js"/g,`src="${escapeHtml(base+'main.js?revision='+revision)}"`);
     const report=`<script nonce="${nonce}">

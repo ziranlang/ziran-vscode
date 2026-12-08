@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the editor's default webview padding so app layouts and dialogs use the full preview viewport.
+
 - Remember the selected preview app per workspace and rebuild it when the editor restores the view.
 
 - Rebuild previews when imported sources and assets change on disk, including edits made by subtasks outside the editor.
