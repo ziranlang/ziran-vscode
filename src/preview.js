@@ -7,7 +7,7 @@ const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;this.watchers=new Map();
-    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=null;this.error=null;this.loading=false;this.relocating=false;this.revision=0;
+    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=context.workspaceState.get('preview.source',null);this.error=null;this.loading=false;this.relocating=false;this.revision=0;
   }
   async resolveWebviewView(view) {
     this.view=view;
@@ -16,7 +16,9 @@ class Preview {
       if(message?.type==='runtime-error' && typeof message.message==='string')
         this.channel.appendLine(`Preview runtime error: ${message.message}`);
     }));
-    await this.render();
+    if(this.source && !this.root && !this.error && !this.running && !this.relocating)
+      await this.open(this.source,{focus:false});
+    else await this.render();
   }
   async render() {
     if(!this.view || this.relocating) return;
@@ -73,12 +75,14 @@ class Preview {
     while(this.pending && !this.disposed) {
       const source=this.pending;this.pending=null;
       const sourceRoot=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(source))?.uri.fsPath || path.dirname(source);
-      if(source!==this.source) this.watch([sourceRoot]);
+      if(source!==this.source || !this.watchers.size) this.watch([sourceRoot]);
       this.source=source;
       const hash=createHash('sha256').update(source).digest('hex').slice(0,16);
       const output=path.join(this.context.globalStorageUri.fsPath,'build',hash);
       this.loading=true;this.error=null;
       try {
+        await this.context.workspaceState.update('preview.source',source);
+        if(this.disposed) break;
         await this.render();
         const command=compilerFor(source);
         this.channel.appendLine(`$ ${command} build ${source} --target web -o ${output}`);

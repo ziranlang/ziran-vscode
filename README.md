@@ -6,7 +6,8 @@ compiles through the Ziran C compiler to ZX; the browser host displays that same
 module. Changes to its sources, stylesheets and imported resources rebuild the
 selected app without taking focus from your editor, including changes written
 by subtasks and other tools. Build and runtime errors appear in the preview and Ziran
-output; compiler diagnostics also appear in Problems.
+output; compiler diagnostics also appear in Problems. The selected app is saved per
+workspace and rebuilt when the preview is restored after reopening the editor.
 
 **Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it in
 the native host from a terminal. Sources run directly without a manifest.

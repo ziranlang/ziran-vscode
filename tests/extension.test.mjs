@@ -25,7 +25,8 @@ const {activate}=require('../src/extension.js');
 const {compilerFor,sourceFor,quote}=require('../src/cli.js');
 const {collectDiagnostics}=require('../src/diagnostics.js');
 const scratch=mkdtempSync(path.join(tmpdir(),'ziran-extension-'));
-const context={subscriptions:[],globalStorageUri:{fsPath:scratch}};
+const state=new Map();
+const context={subscriptions:[],globalStorageUri:{fsPath:scratch},workspaceState:{get:(key,value)=>state.get(key) ?? value,async update(key,value){state.set(key,value);}}};
 activate(context);
 after(()=>{for(const subscription of context.subscriptions)subscription.dispose();rmSync(scratch,{recursive:true,force:true});});
 test('activation exposes Ziran commands, its sidebar, and ZX inspection',()=>{

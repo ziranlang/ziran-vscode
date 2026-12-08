@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remember the selected preview app per workspace and rebuild it when the editor restores the view.
+
 - Rebuild previews when imported sources and assets change on disk, including edits made by subtasks outside the editor.
 
 - Reveal the completed preview or build error after restoring a saved view location, even when VS Code disposes the loading view.
