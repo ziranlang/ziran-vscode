@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Move restored Ziran previews to the right sidebar before rendering, including layouts cached with the old left sidebar container.
+
 - Support optional text-file import and export in app previews through editor file dialogs, including cancellation on rebuild and bounded UTF-8 reads.
 
 - Save edited files, including imported components and stylesheets, before Play, Refresh, Build and Run Native. Cancel the build when saving fails.

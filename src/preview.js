@@ -10,7 +10,7 @@ class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;this.watchers=new Map();
     this.files=new FileDialogs();
-    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=context.workspaceState.get('preview.source',null);this.error=null;this.loading=false;this.relocating=false;this.revision=0;
+    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=context.workspaceState.get('preview.source',null);this.error=null;this.loading=false;this.relocating=false;this.restored=false;this.revision=0;
   }
   async resolveWebviewView(view) {
     this.view=view;
@@ -21,6 +21,8 @@ class Preview {
       if(message?.type==='runtime-error' && typeof message.message==='string')
         this.channel.appendLine(`Preview runtime error: ${message.message}`);
     }));
+    // A restored view can open without Play. Migrate its saved location too.
+    if(!this.restored && !this.relocating) await this.restoreLocation();
     if(this.source && !this.root && !this.error && !this.running && !this.relocating)
       await this.open(this.source,{focus:false});
     else await this.render();
@@ -73,11 +75,7 @@ class Preview {
       // Wait for the current build before VS Code disposes and restores the view.
       await this.running;
       if(this.disposed) return;
-      this.relocating=true;
-      try {
-        await vscode.commands.executeCommand('workbench.view.extension.ziran.resetViewContainerLocation');
-        await vscode.commands.executeCommand('ziran.preview.resetViewLocation');
-      } finally {this.relocating=false;}
+      await this.restoreLocation();
     }
     if(this.disposed) return;
     this.pending=source;
@@ -88,6 +86,14 @@ class Preview {
     await this.running;
     // Layout restoration can dispose the loading view; reveal the completed result.
     if(focus && !this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
+  }
+  async restoreLocation() {
+    this.restored=true;this.relocating=true;
+    try {
+      // A fresh container identity also avoids an old cached Activity Bar default.
+      await vscode.commands.executeCommand('workbench.view.extension.ziran-preview.resetViewContainerLocation');
+      await vscode.commands.executeCommand('ziran.preview.resetViewLocation');
+    } finally {this.relocating=false;}
   }
   async buildPending() {
     while(this.pending && !this.disposed) {

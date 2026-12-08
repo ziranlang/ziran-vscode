@@ -5,9 +5,9 @@ import path from 'node:path';
 import Module,{createRequire} from 'node:module';
 import {test,after} from 'node:test';
 const require=createRequire(import.meta.url),disposable={dispose(){}};
-const commands=new Map(),providers=new Map(),diagnostics=new Map();
+const commands=new Map(),providers=new Map(),diagnostics=new Map(),executed=[];
 const vscode={
- commands:{registerCommand(name,callback){commands.set(name,callback);return disposable;},async executeCommand(){}},
+ commands:{registerCommand(name,callback){commands.set(name,callback);return disposable;},async executeCommand(name){executed.push(name);}},
  window:{createOutputChannel:()=>({append(){},appendLine(){},dispose(){}}),
   registerCustomEditorProvider:(name,provider)=>{providers.set(name,provider);return disposable;},
   registerWebviewViewProvider:(name,provider)=>{providers.set(name,provider);return disposable;},
@@ -48,6 +48,7 @@ test('C compiler line and column diagnostics point at the source',()=>{
 test('sidebar loads its built app directly and escapes compiler failures',async()=>{
  const provider=providers.get('ziran.preview'),view={webview:{onDidReceiveMessage(){return disposable;},cspSource:'https://preview.invalid',asWebviewUri:uri=>({toString:()=> 'https://preview.invalid'+uri.fsPath})},onDidDispose(){return disposable;}};
  await provider.resolveWebviewView(view);assert.match(view.webview.html,/Open app.tsx/);
+ assert.deepEqual(executed.slice(0,2),['workbench.view.extension.ziran-preview.resetViewContainerLocation','ziran.preview.resetViewLocation']);
  const output=path.join(scratch,'web');mkdirSync(output);
  writeFileSync(path.join(output,'index.html'),'<!doctype html><html><body><script type="module" src="./main.js"></script></body></html>');
  provider.root=output;provider.source='/tmp/app.tsx';await provider.render();

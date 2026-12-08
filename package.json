@@ -28,14 +28,14 @@
     "viewsContainers": {
       "secondarySidebar": [
         {
-          "id": "ziran",
+          "id": "ziran-preview",
           "title": "Ziran",
           "icon": "icons/zx.svg"
         }
       ]
     },
     "views": {
-      "ziran": [
+      "ziran-preview": [
         {
           "type": "webview",
           "id": "ziran.preview",
