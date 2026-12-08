@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support optional text-file import and export in app previews through editor file dialogs, including cancellation on rebuild and bounded UTF-8 reads.
+
 - Save edited files, including imported components and stylesheets, before Play, Refresh, Build and Run Native. Cancel the build when saving fails.
 
 - Show failed preview script loads in the sidebar and Ziran output instead of leaving an empty preview.

@@ -27,6 +27,14 @@ and Make. Preview packaging also needs Node 22.18+ and the checkout's `npm ci`.
 Generated preview files live under the extension's storage in `build/`. The app
 loads directly in the sidebar webview; no local server is started.
 
+Apps that import Ziran's optional `files/text` module use the editor's Open and
+Save dialogs in previews. Reads are bounded and reject malformed UTF-8; saves
+report success after writing and closing the selected local file. Rebuilding or
+closing the preview abandons pending results. Cancellation cannot undo a write
+that has already begun. The editor API supplies its own cancellation labels and
+does not expose MIME filters. Nonlocal file URI schemes fail explicitly. See
+the [VS Code dialog API](https://code.visualstudio.com/api/references/vscode-api#window.showSaveDialog).
+
 Requires VS Code 1.106 or newer.
 
 Development: `npm ci`, `npm test`, `npm run package`. The extension identifier

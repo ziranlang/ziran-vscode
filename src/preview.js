@@ -4,15 +4,20 @@ const {createHash,randomBytes} = require('node:crypto');
 const vscode = require('vscode');
 const {compilerFor,runCompiler} = require('./cli');
 const {collectDiagnostics,escapeHtml} = require('./diagnostics');
+const {FileDialogs} = require('./files/host');
+const {filePicker} = require('./files/webview');
 class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;this.watchers=new Map();
+    this.files=new FileDialogs();
     this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=context.workspaceState.get('preview.source',null);this.error=null;this.loading=false;this.relocating=false;this.revision=0;
   }
   async resolveWebviewView(view) {
     this.view=view;
-    this.context.subscriptions.push(view.onDidDispose(()=>{if(this.view===view) this.view=null;}));
+    this.context.subscriptions.push(view.onDidDispose(()=>{if(this.view===view) {this.files.dispose();this.view=null;}}));
     this.context.subscriptions.push(view.webview.onDidReceiveMessage(message=>{
+      if(this.view!==view) return;
+      this.files.receive(message);
       if(message?.type==='runtime-error' && typeof message.message==='string')
         this.channel.appendLine(`Preview runtime error: ${message.message}`);
     }));
@@ -26,6 +31,7 @@ class Preview {
     view.description=this.source ? path.basename(this.source) : '';
     webview.options={enableScripts:true,localResourceRoots:this.root ? [vscode.Uri.file(this.root)] : []};
     if(this.loading || this.error || !this.root) {
+      this.files.dispose();
       webview.html=`<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.loading ? `Building ${path.basename(this.source)}…` : this.error || 'Open app.tsx and run Ziran: Preview App.')}</p></body></html>`;
       return;
     }
@@ -41,6 +47,7 @@ class Preview {
       .replace(/src="\.\/main\.js"/g,`src="${escapeHtml(base+'main.js?revision='+revision)}"`);
     const report=`<script nonce="${nonce}">
       const editor=acquireVsCodeApi();
+      (${filePicker.toString()})(editor,'${nonce}');
       function report(error){
         const message=error instanceof Error ? error.stack || error.message : String(error);
         editor.postMessage({type:'runtime-error',message});
@@ -56,7 +63,9 @@ class Preview {
       addEventListener('unhandledrejection',event=>report(event.reason));
     </script>`;
     html=html.replace(/<body\b[^>]*>/i,tag=>tag+report);
-    if(this.view===view && this.root===root && this.revision===revision && !this.loading && !this.error && !this.disposed && !this.relocating) webview.html=html;
+    if(this.view===view && this.root===root && this.revision===revision && !this.loading && !this.error && !this.disposed && !this.relocating) {
+      this.files.reset(webview,nonce);webview.html=html;
+    }
   }
   async open(source,{focus=true}={}) {
     if(this.disposed) return;
@@ -141,6 +150,7 @@ class Preview {
     this.timer=setTimeout(()=>void this.open(this.source,{focus:false}).catch(error=>this.channel.appendLine(error.message)),150);
   }
   dispose() {
+    this.files.dispose();
     this.disposed=true;this.pending=null;clearTimeout(this.timer);
     for(const watcher of this.watchers.values()) watcher.dispose();
     this.watchers.clear();
