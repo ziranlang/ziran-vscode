@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reveal the completed preview or build error after restoring a saved view location, even when VS Code disposes the loading view.
 - Restore Ziran's preview to the right sidebar on Play even when a saved layout moved it to the left or another container.
 - Open app previews in the right Secondary Sidebar (VS Code 1.106+).
 - Keep editor focus on save, report runtime errors, and reject modules with no UI entry instead of showing an empty preview.

@@ -7,7 +7,7 @@ const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;
-    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=null;this.error=null;this.loading=false;this.revision=0;
+    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=null;this.error=null;this.loading=false;this.relocating=false;this.revision=0;
   }
   async resolveWebviewView(view) {
     this.view=view;
@@ -19,7 +19,7 @@ class Preview {
     await this.render();
   }
   async render() {
-    if(!this.view) return;
+    if(!this.view || this.relocating) return;
     const view=this.view,webview=view.webview,nonce=randomBytes(16).toString('hex');
     view.description=this.source ? path.basename(this.source) : '';
     webview.options={enableScripts:true,localResourceRoots:this.root ? [vscode.Uri.file(this.root)] : []};
@@ -48,24 +48,26 @@ class Preview {
       addEventListener('unhandledrejection',event=>report(event.reason));
     </script>`;
     html=html.replace(/<body\b[^>]*>/i,tag=>tag+report);
-    if(this.view===view && this.root===root && this.revision===revision && !this.loading && !this.error && !this.disposed) webview.html=html;
+    if(this.view===view && this.root===root && this.revision===revision && !this.loading && !this.error && !this.disposed && !this.relocating) webview.html=html;
   }
   async open(source,{focus=true}={}) {
     if(this.disposed) return;
     if(focus) {
-      // Finish rendering before moving a view that VS Code may dispose and recreate.
+      // Wait for the current build before VS Code disposes and restores the view.
       await this.running;
       if(this.disposed) return;
-      await vscode.commands.executeCommand('vscode.moveViews',{
-        viewIds:['ziran.preview'],destinationId:'workbench.view.extension.ziran'
-      });
-      await vscode.commands.executeCommand('workbench.view.extension.ziran.resetViewContainerLocation');
-      await vscode.commands.executeCommand('ziran.preview.focus');
+      this.relocating=true;
+      try {
+        await vscode.commands.executeCommand('workbench.view.extension.ziran.resetViewContainerLocation');
+        await vscode.commands.executeCommand('ziran.preview.resetViewLocation');
+      } finally {this.relocating=false;}
     }
     if(this.disposed) return;
     this.pending=source;
     if(!this.running) this.running=this.buildPending().finally(()=>{this.running=null;});
     await this.running;
+    // Layout restoration can dispose the loading view; reveal the completed result.
+    if(focus && !this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
   }
   async buildPending() {
     while(this.pending && !this.disposed) {
