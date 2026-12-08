@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show the right sidebar and its build progress immediately on Play, including the first build.
+
 - Remove the editor's default webview padding so app layouts and dialogs use the full preview viewport.
 
 - Remember the selected preview app per workspace and rebuild it when the editor restores the view.

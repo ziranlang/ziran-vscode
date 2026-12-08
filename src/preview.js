@@ -69,6 +69,9 @@ class Preview {
     if(this.disposed) return;
     this.pending=source;
     if(!this.running) this.running=this.buildPending().finally(()=>{this.running=null;});
+    // Show the build state immediately, including on the first Play. Otherwise
+    // a cold build leaves the sidebar closed until compilation has finished.
+    if(focus && !this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
     await this.running;
     // Layout restoration can dispose the loading view; reveal the completed result.
     if(focus && !this.disposed) await vscode.commands.executeCommand('ziran.preview.focus');
