@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rebuild previews when imported sources and assets change on disk, including edits made by subtasks outside the editor.
+
 - Reveal the completed preview or build error after restoring a saved view location, even when VS Code disposes the loading view.
 - Restore Ziran's preview to the right sidebar on Play even when a saved layout moved it to the left or another container.
 - Open app previews in the right Secondary Sidebar (VS Code 1.106+).

@@ -6,7 +6,7 @@ const {compilerFor,runCompiler} = require('./cli');
 const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 class Preview {
   constructor(context,channel,diagnostics) {
-    this.context=context;this.channel=channel;this.diagnostics=diagnostics;
+    this.context=context;this.channel=channel;this.diagnostics=diagnostics;this.watchers=new Map();
     this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=null;this.error=null;this.loading=false;this.relocating=false;this.revision=0;
   }
   async resolveWebviewView(view) {
@@ -71,15 +71,16 @@ class Preview {
   }
   async buildPending() {
     while(this.pending && !this.disposed) {
-      const source=this.pending;this.pending=null;this.source=source;
+      const source=this.pending;this.pending=null;
+      const sourceRoot=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(source))?.uri.fsPath || path.dirname(source);
+      if(source!==this.source) this.watch([sourceRoot]);
+      this.source=source;
       const hash=createHash('sha256').update(source).digest('hex').slice(0,16);
       const output=path.join(this.context.globalStorageUri.fsPath,'build',hash);
       this.loading=true;this.error=null;
       try {
         await this.render();
         const command=compilerFor(source);
-        const directory=path.isAbsolute(command) ? path.dirname(command) : path.dirname(source);
-        this.watchRoot=path.basename(directory)==='build' ? path.dirname(directory) : directory;
         this.channel.appendLine(`$ ${command} build ${source} --target web -o ${output}`);
         const result=await runCompiler(command,['build',source,'--target','web','-o',output],path.dirname(source));
         if(this.disposed) break;
@@ -87,8 +88,11 @@ class Preview {
         collectDiagnostics(result.stderr,path.dirname(source),this.diagnostics);
         if(result.code!==0) throw Error(result.stderr.trim() || 'Ziran build failed. See the Ziran output channel.');
         const info=await runCompiler(command,['inspect',path.join(output,'app.zx')],path.dirname(source));
+        if(this.disposed) break;
         if(info.code!==0) throw Error(info.stderr.trim() || 'Cannot inspect the built ZX module.');
-        const {view}=JSON.parse(info.stdout);
+        const {view,modules}=JSON.parse(info.stdout);
+        this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|zx)$/.test(module.id))
+          .map(module=>path.dirname(path.resolve(path.dirname(source),module.id)))]);
         if(!Number.isInteger(view) || view<0)
           throw Error('This module has no default UI export. Preview an app entry that exports a UI element or a zero-argument UI component.');
         await fs.access(path.join(output,'index.html'));
@@ -99,14 +103,34 @@ class Preview {
       await this.render();
     }
   }
+  watch(roots) {
+    const directories=[...new Set(roots.map(root=>path.resolve(root)))].sort((a,b)=>a.length-b.length);
+    const selected=directories.filter((root,index)=>!directories.slice(0,index).some(parent=>root.startsWith(parent+path.sep)));
+    for(const [root,watcher] of this.watchers) {
+      if(!selected.includes(root)) {watcher.dispose();this.watchers.delete(root);}
+    }
+    for(const root of selected) {
+      if(this.watchers.has(root)) continue;
+      const watcher=vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root,'**/*'));
+      watcher.onDidChange(uri=>this.changed(uri));
+      watcher.onDidCreate(uri=>this.changed(uri));
+      watcher.onDidDelete(uri=>this.changed(uri));
+      this.watchers.set(root,watcher);
+    }
+  }
   changed(uri) {
-    if(!this.source || !/\.(tsx?|css|txt|png|webp|zx)$/.test(uri.fsPath)) return;
-    if(uri.fsPath!==this.source && !uri.fsPath.startsWith(this.watchRoot+path.sep)) return;
+    if(this.disposed || !this.source || !/\.(tsx?|css|txt|png|webp|zx)$/.test(uri.fsPath)) return;
+    if(uri.fsPath!==this.source) {
+      const root=[...this.watchers.keys()].find(root=>uri.fsPath.startsWith(root+path.sep));
+      if(!root || path.relative(root,uri.fsPath).split(path.sep).some(part=>['build','node_modules','.git'].includes(part))) return;
+    }
     clearTimeout(this.timer);
     this.timer=setTimeout(()=>void this.open(this.source,{focus:false}).catch(error=>this.channel.appendLine(error.message)),150);
   }
   dispose() {
     this.disposed=true;this.pending=null;clearTimeout(this.timer);
+    for(const watcher of this.watchers.values()) watcher.dispose();
+    this.watchers.clear();
   }
 }
 module.exports={Preview};

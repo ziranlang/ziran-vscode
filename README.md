@@ -3,9 +3,9 @@
 Open `app.tsx` and click the ▶ button, or run **Ziran: Preview App**. The app
 runs in the Ziran view in the right (Secondary) Sidebar. Its TypeScript/TSX
 compiles through the Ziran C compiler to ZX; the browser host displays that same
-module. Saving a source,
-stylesheet or imported resource rebuilds the selected app without taking focus
-from your editor. Build and runtime errors appear in the preview and Ziran
+module. Changes to its sources, stylesheets and imported resources rebuild the
+selected app without taking focus from your editor, including changes written
+by subtasks and other tools. Build and runtime errors appear in the preview and Ziran
 output; compiler diagnostics also appear in Problems.
 
 **Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it in
