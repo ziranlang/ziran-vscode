@@ -14,7 +14,7 @@ const vscode={
   showErrorMessage:async()=>{},showInformationMessage:async()=>{},showQuickPick:async()=>undefined,
   createTerminal:()=>({show(){},sendText(){}})},
  languages:{createDiagnosticCollection:()=>({set(uri,list){diagnostics.set(uri.fsPath,list);},clear(){diagnostics.clear();},dispose(){}})},
- workspace:{workspaceFolders:[],getConfiguration:()=>({get:()=>''}),findFiles:async()=>[],onDidSaveTextDocument:()=>disposable,onDidChangeConfiguration:()=>disposable},
+ workspace:{workspaceFolders:[],textDocuments:[],getConfiguration:()=>({get:()=>''}),findFiles:async()=>[],onDidSaveTextDocument:()=>disposable,onDidChangeConfiguration:()=>disposable},
  Uri:{file:fsPath=>({fsPath})},Range:class {constructor(...args){this.values=args;}},
  Diagnostic:class {constructor(range,message,severity){Object.assign(this,{range,message,severity});}},DiagnosticSeverity:{Error:0}
 };

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Save edited files, including imported components and stylesheets, before Play, Refresh, Build and Run Native. Cancel the build when saving fails.
+
 - Show failed preview script loads in the sidebar and Ziran output instead of leaving an empty preview.
 
 - Show the right sidebar and its build progress immediately on Play, including the first build.

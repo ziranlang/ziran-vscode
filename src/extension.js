@@ -15,7 +15,7 @@ function activate(context) {
     try {await action(uri);} catch(error) {await vscode.window.showErrorMessage(error.message);}
   }));
   register('ziran.preview',async uri=>{const source=await sourceFor(uri);if(source) await preview.open(source);});
-  register('ziran.refreshPreview',async()=>{const source=preview.source || await sourceFor();if(source) await preview.open(source);});
+  register('ziran.refreshPreview',async()=>{const source=await sourceFor(preview.source ? vscode.Uri.file(preview.source) : undefined);if(source) await preview.open(source);});
   register('ziran.build',async uri=>{
     const source=await sourceFor(uri);if(!source) return;
     const command=compilerFor(source);

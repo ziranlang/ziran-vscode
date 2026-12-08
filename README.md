@@ -8,6 +8,9 @@ selected app without taking focus from your editor, including changes written
 by subtasks and other tools. Build and runtime errors appear in the preview and Ziran
 output; compiler diagnostics also appear in Problems. The selected app is saved per
 workspace and rebuilt when the preview is restored after reopening the editor.
+Play, Refresh, Build and Run Native save edited text files first, including imported
+components and stylesheets. Untitled documents stay unsaved; save an untitled app
+before running it. A failed save cancels the build.
 
 **Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it in
 the native host from a terminal. Sources run directly without a manifest.
