@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- Resolve the previewed, built and run app from the whole project: `ziran.toml` `[package] entry` and named `[entries]` across TypeScript/TSX, Lua and C projects, with a picker when several entries exist. Preview no longer requires `app.tsx` or any open editor.
+- Resolve the previewed, built and run app from the whole project: `ziran.toml` `[package] entry` and named `[entries]` across TypeScript/TSX and Lua projects, with a picker when several entries exist. Preview no longer requires `app.tsx` or any open editor.
 
-- Accept `.lua` and `.c` entries in Preview, Build, Run Native, the editor and explorer menus, and rebuild watchers (including imported module headers and `ziran.toml`).
+- Accept `.lua` and `.c` entries in Preview, Build, Run Native, the editor and explorer menus, and rebuild watchers (including imported module headers and `ziran.toml`). `.c` sources pass through to the compiler, which does not compile C99 yet and reports that instead of building.
 
-- Drop the legacy `.zi` and `.zir` source suffixes; Ziran app entries are TypeScript/TSX, Lua and C sources compiled to `.zx`, and `.zx` stays the built image the preview and the module viewer read.
+- Drop the legacy `.zi` and `.zir` source suffixes; Ziran app entries are TypeScript/TSX and Lua sources compiled to `.zx` (C99 sources await compiler support), and `.zx` stays the built image the preview and the module viewer read.
 
 - Match the sidebar preview to the compiler's current published web layout (`index.html`, `index.js`, `index-web.zx` stems), which the old `app.zx` expectation no longer loaded.
 

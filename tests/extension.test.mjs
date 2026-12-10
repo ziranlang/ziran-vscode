@@ -46,7 +46,7 @@ test('direct TypeScript, Lua and C sources run without a manifest',async()=>{
  assert.equal(compilerFor(app),command);assert.equal(await sourceFor({fsPath:app}),app);
  const lua=path.join(project,'apps','voyki','main.lua');mkdirSync(path.dirname(lua),{recursive:true});writeFileSync(lua,'print(1)');
  assert.equal(await sourceFor({fsPath:lua}),lua);
- const c=path.join(project,'apps','cui','main.c');mkdirSync(path.dirname(c),{recursive:true});writeFileSync(c,'export default (<h1>hi</h1>);');
+ const c=path.join(project,'apps','cui','main.c');mkdirSync(path.dirname(c),{recursive:true});writeFileSync(c,'#include <stdio.h>\n\nint main(void) {\n  return 0;\n}\n');
  assert.equal(await sourceFor({fsPath:c}),c);
  assert.equal(quote("app's.tsx"),"'app'\\''s.tsx'");
 });

@@ -1,7 +1,7 @@
 # Ziran for VS Code
 
-Open any Ziran app and run **Ziran: Preview App** — from a TypeScript/TSX,
-Lua or C source, from the explorer (including `ziran.toml`), or from the
+Open any Ziran app and run **Ziran: Preview App** — from a TypeScript/TSX
+or Lua source, from the explorer (including `ziran.toml`), or from the
 command palette, which also works with no editor open. The app runs in the
 Ziran view in the right (Secondary) Sidebar. Projects declare their entries
 in `ziran.toml` (`[package] entry` or named `[entries]`); projects and
@@ -28,6 +28,10 @@ Lua apps preview through the same web pipeline as TypeScript. A module's
 natives need a browser web provider; when one is missing (for example the
 LÖVE web provider), the compiler reports it and the preview shows that exact
 error instead of substituting another runtime.
+
+`.c` files are discovered as entries and handed to the compiler unchanged.
+The compiler does not compile C99 to ZX yet, so it reports that diagnostic in
+the preview and Problems instead of building a C app.
 
 TypeScript and TSX keep VS Code's built-in languages. This extension adds
 Ziran builds, app previews and ZX inspection; it does not register a Ziran

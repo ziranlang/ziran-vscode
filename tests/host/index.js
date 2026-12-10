@@ -64,6 +64,25 @@ async function run() {
       }));
     return;
   }
+  if (mode === 'unsupported-c99') {
+    await vscode.commands.executeCommand('ziran.preview', vscode.Uri.file(entry));
+    let appeared = false;
+    try {
+      await until(() => fs.existsSync(path.join(storage, 'index.html')), 15000,
+        'preview output appeared while the compiler cannot compile C99');
+      appeared = true;
+    } catch {}
+    assert.ok(!appeared, 'the C99 entry published preview output although the compiler cannot compile C99 yet');
+    const stem = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ziran-c99-probe-')), 'index');
+    await new Promise(resolve => execFile(compiler, ['build', entry, '--target', 'web', '-o', stem],
+      (error, stdout, stderr) => {
+        assert.ok(error, 'the C99 web build unexpectedly succeeded');
+        assert.match(String(stderr), /unsupported expression/,
+          'the compiler diagnostic for C99 sources changed; replace this fixture with a real C99 preview');
+        resolve();
+      }));
+    return;
+  }
   throw new Error('unknown ZIRAN_TEST_MODE: ' + mode);
 }
 

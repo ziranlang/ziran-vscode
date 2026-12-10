@@ -1,7 +1,7 @@
 {
   "name": "ziran",
   "displayName": "Ziran",
-  "description": "Build portable ZX modules and preview TypeScript/TSX, Lua and C apps directly in the sidebar.",
+  "description": "Build portable ZX modules and preview TypeScript/TSX and Lua apps directly in the sidebar.",
   "version": "0.1.0",
   "publisher": "ziranlang",
   "license": "MIT",
