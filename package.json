@@ -1,7 +1,7 @@
 {
   "name": "ziran",
   "displayName": "Ziran",
-  "description": "Build portable ZX modules and preview TypeScript/TSX, Lua and Zi apps directly in the sidebar.",
+  "description": "Build portable ZX modules and preview TypeScript/TSX, Lua and C apps directly in the sidebar.",
   "version": "0.1.0",
   "publisher": "ziranlang",
   "license": "MIT",
@@ -99,14 +99,14 @@
       "editor/title": [
         {
           "command": "ziran.preview",
-          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .zi || resourceExtname == .zir)",
+          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .c)",
           "group": "navigation@0"
         }
       ],
       "explorer/context": [
         {
           "command": "ziran.preview",
-          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .zi || resourceExtname == .zir || resourceFilename == ziran.toml)",
+          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .c || resourceFilename == ziran.toml)",
           "group": "navigation"
         }
       ],
@@ -140,7 +140,6 @@
   "keywords": [
     "lua",
     "love",
-    "zi",
     "zx",
     "tsx",
     "native",

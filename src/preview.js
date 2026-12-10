@@ -7,7 +7,7 @@ const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 const {FileDialogs} = require('./files/host');
 const {filePicker} = require('./files/webview');
 const {assetsDirectoryFor} = require('./project');
-const REBUILD_PATTERN=/\.(tsx?|lua|zi|zir|c|h|css|txt|png|webp|svg|jpg|jpeg|gif|wav|ogg|mp3|toml|json|zx)$/;
+const REBUILD_PATTERN=/\.(tsx?|lua|c|h|css|txt|png|webp|svg|jpg|jpeg|gif|wav|ogg|mp3|toml|json|zx)$/;
 class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;this.watchers=new Map();
@@ -124,7 +124,7 @@ class Preview {
         if(this.disposed) break;
         if(info.code!==0) throw Error(info.stderr.trim() || 'Cannot inspect the built ZX module.');
         const {view,modules}=JSON.parse(info.stdout);
-        this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|lua|zi|zir|c|h|zx)$/.test(module.id))
+        this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|lua|c|h|zx)$/.test(module.id))
           .map(module=>path.dirname(path.resolve(path.dirname(source),module.id)))]);
         if(!Number.isInteger(view) || view<0)
           throw Error('This module has no default UI export. Preview an app entry that exports a UI element or a zero-argument UI component.');

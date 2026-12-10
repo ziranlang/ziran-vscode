@@ -1,7 +1,7 @@
 # Ziran for VS Code
 
 Open any Ziran app and run **Ziran: Preview App** — from a TypeScript/TSX,
-Lua or Zi source, from the explorer (including `ziran.toml`), or from the
+Lua or C source, from the explorer (including `ziran.toml`), or from the
 command palette, which also works with no editor open. The app runs in the
 Ziran view in the right (Secondary) Sidebar. Projects declare their entries
 in `ziran.toml` (`[package] entry` or named `[entries]`); projects and
@@ -11,7 +11,7 @@ after reopening the editor.
 
 Sources compile through the Ziran C compiler to ZX; the browser host displays
 that same module. Changes to the entry's sources, stylesheets, resources and
-imported module sources — TypeScript, Lua, Zi and C — rebuild the selected app
+imported module sources — TypeScript, Lua and C — rebuild the selected app
 without taking focus from your editor, including changes written by subtasks
 and other tools. Build and runtime errors appear in the preview and Ziran
 output; compiler diagnostics also appear in Problems. Play, Refresh, Build and

@@ -39,13 +39,15 @@ test('activation exposes Ziran commands, its sidebar, and the ZX viewer',()=>{
  assert.deepEqual([...commands.keys()],['ziran.preview','ziran.refreshPreview','ziran.build','ziran.run']);
  assert.ok(providers.has('ziran.preview'));assert.ok(providers.has('ziran.moduleViewer'));
 });
-test('direct TypeScript, Lua and Zi sources run without a manifest',async()=>{
+test('direct TypeScript, Lua and C sources run without a manifest',async()=>{
  const project=path.join(scratch,'project'),app=path.join(project,'apps','habits','app.tsx');
  mkdirSync(path.dirname(app),{recursive:true});writeFileSync(app,'export default function App(){return <p>Hello</p>}');
  const command=path.join(project,'ziran');writeFileSync(command,'#!/bin/sh\n');chmodSync(command,0o755);
  assert.equal(compilerFor(app),command);assert.equal(await sourceFor({fsPath:app}),app);
  const lua=path.join(project,'apps','voyki','main.lua');mkdirSync(path.dirname(lua),{recursive:true});writeFileSync(lua,'print(1)');
  assert.equal(await sourceFor({fsPath:lua}),lua);
+ const c=path.join(project,'apps','cui','main.c');mkdirSync(path.dirname(c),{recursive:true});writeFileSync(c,'export default (<h1>hi</h1>);');
+ assert.equal(await sourceFor({fsPath:c}),c);
  assert.equal(quote("app's.tsx"),"'app'\\''s.tsx'");
 });
 test('C compiler line and column diagnostics point at the source',()=>{
@@ -54,10 +56,10 @@ test('C compiler line and column diagnostics point at the source',()=>{
  assert.match(diagnostic.message,/TS2322/);assert.equal(diagnostic.source,'Ziran');
 });
 test('manifest parsing keeps the package entry and named entries',()=>{
- const manifest=parseManifest('# demo\n[package]\nname = "Voyki"\nentry = "main.lua" # main\n\n[entries]\nvoyki = "main.lua"\n');
+ const manifest=parseManifest('# demo\n[package]\nname = "Voyki"\nentry = "main.lua" # main\n\n[entries]\nvoyki = "main.lua"\ncore = "core/main.c"\n');
  assert.equal(manifest.entry,'main.lua');
- assert.deepEqual(manifest.entries,[{name:'voyki',file:'main.lua'}]);
- assert.deepEqual(manifestEntries('/proj',manifest),[{label:'voyki',file:'/proj/main.lua'}]);
+ assert.deepEqual(manifest.entries,[{name:'voyki',file:'main.lua'},{name:'core',file:'core/main.c'}]);
+ assert.deepEqual(manifestEntries('/proj',manifest),[{label:'voyki',file:'/proj/main.lua'},{label:'core',file:'/proj/core/main.c'}]);
 });
 test('manifest projects preview their declared entries, asking when several exist',async()=>{
  const multi=path.join(scratch,'multi');
@@ -98,9 +100,11 @@ test('the assets directory resolves beside the entry and stops at the project ro
  assert.equal(assetsDirectoryFor(path.join(plain,'app.tsx'),[plain]),null);
 });
 test('rebuild watchers cover every frontend and asset kind',()=>{
- for(const name of ['app.tsx','app.ts','main.lua','conf.lua','main.zi','main.zir','natives.c','natives.h','dew.css','notes.txt','logo.png','pic.webp','icon.svg','photo.jpg','song.ogg','ziran.toml','native.json','app.zx'])
+ for(const name of ['app.tsx','app.ts','main.lua','main.c','conf.lua','natives.c','natives.h','dew.css','notes.txt','logo.png','pic.webp','icon.svg','photo.jpg','song.ogg','ziran.toml','native.json','app.zx'])
    assert.ok(REBUILD_PATTERN.test(name),name);
  assert.ok(!REBUILD_PATTERN.test('README.md'));
+ assert.ok(!REBUILD_PATTERN.test('main.zi'));
+ assert.ok(!REBUILD_PATTERN.test('main.zir'));
 });
 test('activation and menus cover every Ziran frontend without requiring app.tsx',()=>{
  assert.ok(package_.activationEvents.includes('workspaceContains:**/ziran.toml'));

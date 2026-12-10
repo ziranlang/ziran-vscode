@@ -5,7 +5,7 @@ const {execFile} = require('node:child_process');
 const vscode = require('vscode');
 const {manifestFor, manifestEntries} = require('./project');
 
-const ENTRY_PATTERN = /\.(tsx?|lua|zi|zir)$/;
+const ENTRY_PATTERN = /\.(tsx?|lua|c)$/;
 
 function executable(file) {
   try {return fs.statSync(file).isFile() && (fs.accessSync(file,fs.constants.X_OK),true);}
@@ -52,7 +52,7 @@ async function entriesForWorkspace() {
     for(const {label,file} of manifestEntries(root,manifestFor(root))) push(label,file);
   }
   if(!candidates.length) {
-    const sources=await vscode.workspace.findFiles('**/{app.tsx,app.ts,main.tsx,main.ts,main.lua,main.zi,main.zir}','**/{node_modules,build,.git}/**',200);
+    const sources=await vscode.workspace.findFiles('**/{app.tsx,app.ts,main.tsx,main.ts,main.lua,main.c}','**/{node_modules,build,.git}/**',200);
     for(const file of sources.sort((a,b)=>a.fsPath.localeCompare(b.fsPath))) push(path.basename(file.fsPath),file.fsPath);
   }
   return candidates;
@@ -69,7 +69,7 @@ async function sourceFor(uri) {
       source=editor.document.uri.fsPath;
     } else {
       const candidates=await entriesForWorkspace();
-      if(!candidates.length) throw Error('No Ziran app entry found. Open a TypeScript, Lua or Zi source, or add a ziran.toml project manifest.');
+      if(!candidates.length) throw Error('No Ziran app entry found. Open a TypeScript, Lua or C source, or add a ziran.toml project manifest.');
       if(candidates.length===1) source=candidates[0].file;
       else {
         const picked=await vscode.window.showQuickPick(candidates,{placeHolder:'Select the app entry to run'});
