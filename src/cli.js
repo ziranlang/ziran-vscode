@@ -3,6 +3,10 @@ const path = require('node:path');
 const os = require('node:os');
 const {execFile} = require('node:child_process');
 const vscode = require('vscode');
+const {manifestFor, manifestEntries} = require('./project');
+
+const ENTRY_PATTERN = /\.(tsx?|lua|zi|zir)$/;
+
 function executable(file) {
   try {return fs.statSync(file).isFile() && (fs.accessSync(file,fs.constants.X_OK),true);}
   catch {return false;}
@@ -26,21 +30,52 @@ function compilerFor(source) {
   const installed=path.join(os.homedir(),'.local','bin','ziran');
   return executable(installed) ? installed : 'ziran';
 }
-function isSource(file) {return /\.(tsx?|zx)$/.test(file) && !file.endsWith('.d.ts');}
+function isEntry(file) {return ENTRY_PATTERN.test(file) && !file.endsWith('.d.ts');}
+function isSource(file) {return isEntry(file) || /\.zx$/.test(file);}
+
+function relativeLabel(file, folders) {
+  for (const folder of folders || []) {
+    const relative = path.relative(folder, file);
+    if (relative && !relative.startsWith('..')) return relative;
+  }
+  return path.basename(file);
+}
+
+async function entriesForWorkspace() {
+  const folders=(vscode.workspace.workspaceFolders || []).map(folder => folder.uri.fsPath);
+  const candidates=[];
+  const seen=new Set();
+  const push=(label,file) => {if(!seen.has(file)) {seen.add(file);candidates.push({label,description:relativeLabel(file,folders),file});}};
+  const manifests=await vscode.workspace.findFiles('**/ziran.toml','**/{node_modules,build,.git}/**',100);
+  for(const found of manifests.sort((a,b)=>a.fsPath.localeCompare(b.fsPath))) {
+    const root=path.dirname(found.fsPath);
+    for(const {label,file} of manifestEntries(root,manifestFor(root))) push(label,file);
+  }
+  if(!candidates.length) {
+    const sources=await vscode.workspace.findFiles('**/{app.tsx,app.ts,main.tsx,main.ts,main.lua,main.zi,main.zir}','**/{node_modules,build,.git}/**',200);
+    for(const file of sources.sort((a,b)=>a.fsPath.localeCompare(b.fsPath))) push(path.basename(file.fsPath),file.fsPath);
+  }
+  return candidates;
+}
+
 async function sourceFor(uri) {
   let source;
   if(uri && uri.fsPath && isSource(uri.fsPath)) {
     source=uri.fsPath;
   } else {
     const editor=vscode.window.activeTextEditor;
-    if(editor && isSource(editor.document.uri.fsPath)) {
+    if(editor && isEntry(editor.document.uri.fsPath)) {
       if(editor.document.isUntitled) throw Error('Save the source before running it.');
       source=editor.document.uri.fsPath;
     } else {
-      const entries=await vscode.workspace.findFiles('**/app.tsx','**/{node_modules,build,.git}/**',100);
-      if(entries.length===1) source=entries[0].fsPath;
-      else if(entries.length>1) source=await vscode.window.showQuickPick(entries.map(f=>f.fsPath),{placeHolder:'Select an app.tsx to run'});
-      else throw Error('Open a TypeScript/TSX source or ZX image first.');
+      const candidates=await entriesForWorkspace();
+      if(!candidates.length) throw Error('No Ziran app entry found. Open a TypeScript, Lua or Zi source, or add a ziran.toml project manifest.');
+      if(candidates.length===1) source=candidates[0].file;
+      else {
+        const picked=await vscode.window.showQuickPick(candidates,{placeHolder:'Select the app entry to run'});
+        if(!picked) return undefined;
+        source=picked.file;
+      }
     }
   }
   // Include dirty imported documents even when they have no visible editor.
@@ -57,4 +92,4 @@ function runCompiler(command,args,cwd) {
       stdout,stderr:stderr || (error ? error.message : '')})));
 }
 function quote(value) {return `'${value.replace(/'/g,`'\\''`)}'`;}
-module.exports={compilerFor,sourceFor,runCompiler,quote};
+module.exports={ENTRY_PATTERN,compilerFor,isEntry,isSource,sourceFor,runCompiler,quote};

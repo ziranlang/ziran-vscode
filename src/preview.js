@@ -6,11 +6,13 @@ const {compilerFor,runCompiler} = require('./cli');
 const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 const {FileDialogs} = require('./files/host');
 const {filePicker} = require('./files/webview');
+const {assetsDirectoryFor} = require('./project');
+const REBUILD_PATTERN=/\.(tsx?|lua|zi|zir|c|h|css|txt|png|webp|svg|jpg|jpeg|gif|wav|ogg|mp3|toml|json|zx)$/;
 class Preview {
   constructor(context,channel,diagnostics) {
     this.context=context;this.channel=channel;this.diagnostics=diagnostics;this.watchers=new Map();
     this.files=new FileDialogs();
-    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.view=null;this.source=context.workspaceState.get('preview.source',null);this.error=null;this.loading=false;this.relocating=false;this.restored=false;this.revision=0;
+    this.disposed=false;this.pending=null;this.running=null;this.root=null;this.assets=null;this.view=null;this.source=context.workspaceState.get('preview.source',null);this.error=null;this.loading=false;this.relocating=false;this.restored=false;this.revision=0;
   }
   async resolveWebviewView(view) {
     this.view=view;
@@ -31,22 +33,23 @@ class Preview {
     if(!this.view || this.relocating) return;
     const view=this.view,webview=view.webview,nonce=randomBytes(16).toString('hex');
     view.description=this.source ? path.basename(this.source) : '';
-    webview.options={enableScripts:true,localResourceRoots:this.root ? [vscode.Uri.file(this.root)] : []};
+    webview.options={enableScripts:true,localResourceRoots:this.root ? [vscode.Uri.file(this.root),...(this.assets ? [vscode.Uri.file(this.assets)] : [])] : []};
     if(this.loading || this.error || !this.root) {
       this.files.dispose();
-      webview.html=`<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.loading ? `Building ${path.basename(this.source)}…` : this.error || 'Open app.tsx and run Ziran: Preview App.')}</p></body></html>`;
+      webview.html=`<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.loading ? `Building ${path.basename(this.source)}…` : this.error || 'Run Ziran: Preview App to build and preview a Ziran app entry. Open a source file or a ziran.toml project, or pick an entry when asked.')}</p></body></html>`;
       return;
     }
     const base=webview.asWebviewUri(vscode.Uri.file(this.root+path.sep)).toString();
     const csp=webview.cspSource;
     const policy=`default-src 'none'; img-src ${csp} data: blob:; script-src ${csp} 'nonce-${nonce}'; style-src ${csp} 'unsafe-inline'; connect-src ${csp} https: http:; font-src ${csp} data:`;
     const root=this.root,revision=this.revision;
+    const assets=this.assets ? webview.asWebviewUri(vscode.Uri.file(this.assets+path.sep)).toString() : null;
     let html=await fs.readFile(path.join(root,'index.html'),'utf8');
     // VS Code's webview stylesheet adds body padding. App viewport measurements
     // must describe the space the app can actually use, as in its browser host.
-    html=html.replace(/<html\b[^>]*>/i,tag=>`${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><style nonce="${nonce}">html,body{margin:0;padding:0}</style>`)
+    html=html.replace(/<html\b[^>]*>/i,tag=>`${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><style nonce="${nonce}">html,body{margin:0;padding:0}</style>${assets ? `<meta name="ziran-assets-base" content="${escapeHtml(assets)}">` : ''}`)
       .replace(/<script\b/g,`<script nonce="${nonce}"`)
-      .replace(/src="\.\/main\.js"/g,`src="${escapeHtml(base+'main.js?revision='+revision)}"`);
+      .replace(/src="\.\/([A-Za-z0-9][A-Za-z0-9._-]*\.js)"/g,(match,name)=>`src="${escapeHtml(base+name+'?revision='+revision)}"`);
     const report=`<script nonce="${nonce}">
       const editor=acquireVsCodeApi();
       (${filePicker.toString()})(editor,'${nonce}');
@@ -101,6 +104,7 @@ class Preview {
       const sourceRoot=vscode.workspace.getWorkspaceFolder(vscode.Uri.file(source))?.uri.fsPath || path.dirname(source);
       if(source!==this.source || !this.watchers.size) this.watch([sourceRoot]);
       this.source=source;
+      this.assets=await assetsDirectoryFor(source, vscode.workspace.workspaceFolders?.map(folder=>folder.uri.fsPath));
       const hash=createHash('sha256').update(source).digest('hex').slice(0,16);
       const output=path.join(this.context.globalStorageUri.fsPath,'build',hash);
       this.loading=true;this.error=null;
@@ -109,17 +113,18 @@ class Preview {
         if(this.disposed) break;
         await this.render();
         const command=compilerFor(source);
-        this.channel.appendLine(`$ ${command} build ${source} --target web -o ${output}`);
-        const result=await runCompiler(command,['build',source,'--target','web','-o',output],path.dirname(source));
+        const stem=path.join(output,'index');
+        this.channel.appendLine(`$ ${command} build ${source} --target web -o ${stem}`);
+        const result=await runCompiler(command,['build',source,'--target','web','-o',stem],path.dirname(source));
         if(this.disposed) break;
         this.channel.append(result.stdout);this.channel.append(result.stderr);
         collectDiagnostics(result.stderr,path.dirname(source),this.diagnostics);
         if(result.code!==0) throw Error(result.stderr.trim() || 'Ziran build failed. See the Ziran output channel.');
-        const info=await runCompiler(command,['inspect',path.join(output,'app.zx')],path.dirname(source));
+        const info=await runCompiler(command,['inspect',path.join(output,'index-web.zx')],path.dirname(source));
         if(this.disposed) break;
         if(info.code!==0) throw Error(info.stderr.trim() || 'Cannot inspect the built ZX module.');
         const {view,modules}=JSON.parse(info.stdout);
-        this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|zx)$/.test(module.id))
+        this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|lua|zi|zir|c|h|zx)$/.test(module.id))
           .map(module=>path.dirname(path.resolve(path.dirname(source),module.id)))]);
         if(!Number.isInteger(view) || view<0)
           throw Error('This module has no default UI export. Preview an app entry that exports a UI element or a zero-argument UI component.');
@@ -147,7 +152,7 @@ class Preview {
     }
   }
   changed(uri) {
-    if(this.disposed || !this.source || !/\.(tsx?|css|txt|png|webp|zx)$/.test(uri.fsPath)) return;
+    if(this.disposed || !this.source || !REBUILD_PATTERN.test(uri.fsPath)) return;
     if(uri.fsPath!==this.source) {
       const root=[...this.watchers.keys()].find(root=>uri.fsPath.startsWith(root+path.sep));
       if(!root || path.relative(root,uri.fsPath).split(path.sep).some(part=>['build','node_modules','.git'].includes(part))) return;
@@ -162,4 +167,4 @@ class Preview {
     this.watchers.clear();
   }
 }
-module.exports={Preview};
+module.exports={Preview,REBUILD_PATTERN};

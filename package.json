@@ -1,7 +1,7 @@
 {
   "name": "ziran",
   "displayName": "Ziran",
-  "description": "Build portable ZX modules and preview TypeScript/TSX apps directly in the sidebar.",
+  "description": "Build portable ZX modules and preview TypeScript/TSX, Lua and Zi apps directly in the sidebar.",
   "version": "0.1.0",
   "publisher": "ziranlang",
   "license": "MIT",
@@ -19,7 +19,11 @@
   ],
   "main": "./src/extension.js",
   "activationEvents": [
+    "onLanguage:typescript",
     "onLanguage:typescriptreact",
+    "onLanguage:lua",
+    "onLanguage:c",
+    "workspaceContains:**/ziran.toml",
     "workspaceContains:**/app.tsx",
     "onView:ziran.preview",
     "onCustomEditor:ziran.moduleViewer"
@@ -95,14 +99,14 @@
       "editor/title": [
         {
           "command": "ziran.preview",
-          "when": "resourceScheme == file && resourceExtname == .tsx",
+          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .zi || resourceExtname == .zir)",
           "group": "navigation@0"
         }
       ],
       "explorer/context": [
         {
           "command": "ziran.preview",
-          "when": "resourceScheme == file && resourceExtname == .tsx",
+          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .zi || resourceExtname == .zir || resourceFilename == ziran.toml)",
           "group": "navigation"
         }
       ],
@@ -127,12 +131,16 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "test:host": "bash tests/host/run.sh",
     "package": "vsce package"
   },
   "devDependencies": {
     "@vscode/vsce": "^3.6.0"
   },
   "keywords": [
+    "lua",
+    "love",
+    "zi",
     "zx",
     "tsx",
     "native",

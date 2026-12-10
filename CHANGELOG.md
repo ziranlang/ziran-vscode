@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Resolve the previewed, built and run app from the whole project: `ziran.toml` `[package] entry` and named `[entries]` across TypeScript/TSX, Lua and Zi projects, with a picker when several entries exist. Preview no longer requires `app.tsx` or any open editor.
+
+- Accept `.lua`, `.zi` and `.zir` entries in Preview, Build, Run Native, the editor and explorer menus, and rebuild watchers (including imported C module sources and `ziran.toml`).
+
+- Match the sidebar preview to the compiler's current published web layout (`index.html`, `index.js`, `index-web.zx` stems), which the old `app.zx` expectation no longer loaded.
+
+- Publish the app's dedicated `assets` directory to previews as `ziran-assets-base`, granting read-only webview access to that directory only.
+
+- Activate on any workspace containing `ziran.toml`, TSX sources, or Lua/C files; the welcome text now describes every Ziran frontend.
+
 - Move restored Ziran previews to the right sidebar before rendering, including layouts cached with the old left sidebar container.
 
 - Support optional text-file import and export in app previews through editor file dialogs, including cancellation on rebuild and bounded UTF-8 reads.
