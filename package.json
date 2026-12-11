@@ -121,6 +121,12 @@
     "configuration": {
       "title": "Ziran",
       "properties": {
+        "ziran.emcc": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Path to the Emscripten emcc executable for native web previews. Empty uses EMCC or emcc from the extension host PATH."
+        },
         "ziran.command": {
           "type": "string",
           "default": "",

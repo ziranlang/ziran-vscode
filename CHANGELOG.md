@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Configure Emscripten with `ziran.emcc` so native web previews work when the
+  editor process cannot find `emcc` on its PATH. Changing it rebuilds the preview.
+
 - Resolve the previewed, built and run app from the whole project: `ziran.toml` `[package] entry` and named `[entries]` across TypeScript/TSX and Lua projects, with a picker when several entries exist. Preview no longer requires `app.tsx` or any open editor.
 
 - Accept `.lua` and `.c` entries in Preview, Build, Run Native, the editor and explorer menus, and rebuild watchers (including imported module headers and `ziran.toml`). `.c` sources pass through to the compiler, which does not compile C99 yet and reports that instead of building.

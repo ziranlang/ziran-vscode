@@ -41,7 +41,10 @@ Set `ziran.command` to the replacement checkout's `ziran` command when it
 cannot be found above the source or workspace. ZX/native compilation needs a
 C compiler and Make. Preview packaging also needs Node 22.18+ and the
 checkout's `npm ci`; web previews backed by native modules need the checkout's
-Emscripten (`emcc`). Generated preview files live under the extension's
+Emscripten (`emcc`). Set `ziran.emcc` to its executable path when VS Code's
+extension host does not have it on `PATH`; this supplies `EMCC` to preview and
+build commands without changing the editor's process environment. When empty,
+the setting keeps the inherited `EMCC` and `PATH`. Generated preview files live under the extension's
 storage in `build/`. The app loads directly in the sidebar webview; no local
 server is started.
 
@@ -63,5 +66,6 @@ Requires VS Code 1.106 or newer.
 Development: `npm ci`, `npm test` and `npm run package` build the extension.
 `npm run test:host` runs the extension-host suite in a private VS Code window;
 set `ZIRAN_TEST_ENTRY`, `ZIRAN_TEST_MODE`, `ZIRAN_TEST_COMPILER` and
-`ZIRAN_TEST_WORKSPACE` to select the scenario. The extension identifier is
+`ZIRAN_TEST_WORKSPACE` to select the scenario; set `ZIRAN_TEST_EMCC` to the
+Emscripten executable to exercise the same setting used by installed extensions. The extension identifier is
 `ziranlang.ziran`. Ordinary changes are recorded under Unreleased.

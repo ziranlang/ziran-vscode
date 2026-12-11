@@ -4,6 +4,7 @@ const os = require('node:os');
 const {execFile} = require('node:child_process');
 const vscode = require('vscode');
 const {manifestFor, manifestEntries} = require('./project');
+const { compilerEnvironment } = require("./environment");
 
 const ENTRY_PATTERN = /\.(tsx?|lua|c)$/;
 
@@ -86,10 +87,21 @@ async function sourceFor(uri) {
   }
   return source;
 }
-function runCompiler(command,args,cwd) {
-  return new Promise(resolve=>execFile(command,args,{cwd,maxBuffer:32*1024*1024},(error,stdout,stderr)=>
-    resolve({code:error ? (typeof error.code==='number' ? error.code : 1) : 0,
-      stdout,stderr:stderr || (error ? error.message : '')})));
+function runCompiler(command, args, cwd) {
+  return new Promise((resolve) =>
+    execFile(
+      command,
+      args,
+      { cwd, env: compilerEnvironment(cwd), maxBuffer: 32 * 1024 * 1024 },
+      (error, stdout, stderr) =>
+        resolve({
+          code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+          stdout,
+          stderr: stderr || (error ? error.message : "")
+        })
+    )
+  );
 }
+
 function quote(value) {return `'${value.replace(/'/g,`'\\''`)}'`;}
 module.exports={ENTRY_PATTERN,compilerFor,isEntry,isSource,sourceFor,runCompiler,quote};

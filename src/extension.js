@@ -32,9 +32,19 @@ function activate(context) {
     terminal.show();terminal.sendText(`${quote(compilerFor(source))} run ${quote(source)}`);
   });
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(document=>preview.changed(document.uri)));
-  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event=>{
-    if(event.affectsConfiguration('ziran.command') && preview.source) void preview.open(preview.source,{focus:false}).catch(error=>channel.appendLine(error.message));
-  }));
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        (event.affectsConfiguration("ziran.command") ||
+          event.affectsConfiguration("ziran.emcc")) &&
+        preview.source
+      ) {
+        void preview
+          .open(preview.source, { focus: false })
+          .catch((error) => channel.appendLine(error.message));
+      }
+    })
+  );
 }
 function deactivate() {}
 module.exports={activate,deactivate};

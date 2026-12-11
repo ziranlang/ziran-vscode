@@ -17,14 +17,12 @@ trap cleanup EXIT
 
 export ZIRAN_TEST_USER_DATA="$data/user"
 mkdir -p "$ZIRAN_TEST_USER_DATA"
-shim="$root/tests/host/ziran-emcc.sh"
 mkdir -p "$ZIRAN_TEST_USER_DATA/User"
-printf '{"ziran.command": "%s"}\n' "$shim" > "$ZIRAN_TEST_USER_DATA/User/settings.json"
-
-emsdk=${ZIRAN_TEST_EMSDK:-$HOME/emsdk/upstream/emscripten}
-if [ -d "$emsdk" ]; then
-  export PATH="$emsdk:$PATH"
-fi
+node - "$ZIRAN_TEST_USER_DATA/User/settings.json" "$compiler" "${ZIRAN_TEST_EMCC:-${EMCC:-emcc}}" <<'JS'
+const fs = require('node:fs');
+const [file, command, emcc] = process.argv.slice(2);
+fs.writeFileSync(file, JSON.stringify({ 'ziran.command': command, 'ziran.emcc': emcc }));
+JS
 
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS \
   -u ELECTRON_RUN_AS_NODE \
