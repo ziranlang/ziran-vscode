@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preview executable ZX entries such as LÖVE game loops without requiring a
+  default UI export, and allow their WebAssembly providers in the webview.
+
 - Configure Emscripten with `ziran.emcc` so native web previews work when the
   editor process cannot find `emcc` on its PATH. Changing it rebuilds the preview.
 

@@ -24,10 +24,13 @@ in the native host from a terminal. Sources run directly without a manifest.
 Opening a `.zx` image shows its modules, typed exports, functions, entry
 points, services, size and hash, using the compiler's own inspector.
 
-Lua apps preview through the same web pipeline as TypeScript. A module's
-natives need a browser web provider; when one is missing (for example the
-LÖVE web provider), the compiler reports it and the preview shows that exact
-error instead of substituting another runtime.
+Lua apps preview through the same web pipeline as TypeScript. LÖVE games
+run their game loop and draw into the browser canvas; they do not need a
+default UI export. ZX instructions execute in the browser runtime, and C
+natives compile to WebAssembly with browser platform bindings. The app's
+locked module packages must include those bindings. If the compiler reports
+a missing web provider, update the app's package lock with `ziran update`
+after that module publishes web support.
 
 `.c` files are discovered as entries and handed to the compiler unchanged.
 The compiler does not compile C99 to ZX yet, so it reports that diagnostic in

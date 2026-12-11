@@ -41,7 +41,7 @@ class Preview {
     }
     const base=webview.asWebviewUri(vscode.Uri.file(this.root+path.sep)).toString();
     const csp=webview.cspSource;
-    const policy=`default-src 'none'; img-src ${csp} data: blob:; script-src ${csp} 'nonce-${nonce}'; style-src ${csp} 'unsafe-inline'; connect-src ${csp} https: http:; font-src ${csp} data:`;
+    const policy=`default-src 'none'; img-src ${csp} data: blob:; script-src ${csp} 'nonce-${nonce}' 'wasm-unsafe-eval'; style-src ${csp} 'unsafe-inline'; connect-src ${csp} https: http:; font-src ${csp} data:`;
     const root=this.root,revision=this.revision;
     const assets=this.assets ? webview.asWebviewUri(vscode.Uri.file(this.assets+path.sep)).toString() : null;
     let html=await fs.readFile(path.join(root,'index.html'),'utf8');
@@ -123,11 +123,11 @@ class Preview {
         const info=await runCompiler(command,['inspect',path.join(output,'index-web.zx')],path.dirname(source));
         if(this.disposed) break;
         if(info.code!==0) throw Error(info.stderr.trim() || 'Cannot inspect the built ZX module.');
-        const {view,modules}=JSON.parse(info.stdout);
+        const {modules}=JSON.parse(info.stdout);
         this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|lua|c|h|zx)$/.test(module.id))
           .map(module=>path.dirname(path.resolve(path.dirname(source),module.id)))]);
-        if(!Number.isInteger(view) || view<0)
-          throw Error('This module has no default UI export. Preview an app entry that exports a UI element or a zero-argument UI component.');
+        // Module initializers can own the event loop and canvas without an
+        // exported main or default UI, as in Lua/LÖVE applications.
         await fs.access(path.join(output,'index.html'));
         if(this.pending) continue;
         this.root=output;this.error=null;this.revision++;
