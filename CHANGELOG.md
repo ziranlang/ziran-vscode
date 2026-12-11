@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover `~/emsdk/upstream/emscripten/emcc` through the web builder when the
+  editor PATH lacks Emscripten, while honoring `ziran.emcc` and `EMCC`. Report
+  web build errors without the redundant `ziran: node failed` message.
+
 - Preview executable ZX entries such as LÖVE game loops without requiring a
   default UI export, and allow their WebAssembly providers in the webview.
 

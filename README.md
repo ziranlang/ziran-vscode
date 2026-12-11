@@ -47,8 +47,10 @@ checkout's `npm ci`; web previews backed by native modules need the checkout's
 Emscripten (`emcc`). Set `ziran.emcc` to its executable path when VS Code's
 extension host does not have it on `PATH`; this supplies `EMCC` to preview and
 build commands without changing the editor's process environment. When empty,
-the setting keeps the inherited `EMCC` and `PATH`. Generated preview files live under the extension's
-storage in `build/`. The app loads directly in the sidebar webview; no local
+the web builder uses the inherited `EMCC`, then `emcc` from `PATH`, then
+`~/emsdk/upstream/emscripten/emcc`. An explicit setting or `EMCC` must work;
+it is never replaced by automatic discovery. Generated preview files live under
+the extension's storage in `build/`. The app loads directly in the sidebar webview; no local
 server is started.
 
 Apps that import Ziran's optional `files/text` module use the editor's Open

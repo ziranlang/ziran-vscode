@@ -18,7 +18,7 @@ trap cleanup EXIT
 export ZIRAN_TEST_USER_DATA="$data/user"
 mkdir -p "$ZIRAN_TEST_USER_DATA"
 mkdir -p "$ZIRAN_TEST_USER_DATA/User"
-node - "$ZIRAN_TEST_USER_DATA/User/settings.json" "$compiler" "${ZIRAN_TEST_EMCC:-${EMCC:-emcc}}" <<'JS'
+node - "$ZIRAN_TEST_USER_DATA/User/settings.json" "$compiler" "${ZIRAN_TEST_EMCC-${EMCC-}}" <<'JS'
 const fs = require('node:fs');
 const [file, command, emcc] = process.argv.slice(2);
 fs.writeFileSync(file, JSON.stringify({ 'ziran.command': command, 'ziran.emcc': emcc }));
@@ -27,7 +27,7 @@ JS
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS \
   -u ELECTRON_RUN_AS_NODE \
   HARMONY_DESKTOP_RECOVERY=0 \
-  xvfb-run -a "$(dirname "$(readlink -f "$(command -v code)")")/../codium" \
+  xvfb-run -a "$(dirname "$(readlink -f "$(command -v codium)")")/../codium" \
     --extensionDevelopmentPath="$root" \
     --extensionTestsPath="$root/tests/host" \
     --user-data-dir="$ZIRAN_TEST_USER_DATA" \
