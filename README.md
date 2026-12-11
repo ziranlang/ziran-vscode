@@ -36,6 +36,20 @@ entry points, services, size and hash using the compiler's own inspector. For
 example, `audio.zx` can contain a compiled module whose ID is `audio.ts`.
 The ID alone says nothing about whether the source text is included.
 
+The ZX editor uses `ziran inspect - --details` from the current Ziran checkout.
+**Overview** lists section sizes and resource payloads. **Modules & exports**
+shows each initializer, global slot count and typed export. **Functions**
+lists the compiled functions, including initializers and instruction counts.
+Click a hex offset to locate the record in **Hex editor**.
+
+Select a byte or ASCII character and type two hex digits to replace the byte.
+Use the arrow keys, Page Up/Down, Home/End or enter a hexadecimal offset to
+navigate. Changes update the SHA-256 and compiler report before saving. If an
+edit makes the image invalid, the hex editor stays open with the diagnostic.
+Use VS Code's Undo, Redo, Revert File, Save and Save As commands. Save As keeps
+the original intact. The editor replaces bytes in place without changing the
+image length.
+
 Lua apps preview through the same web pipeline as TypeScript. LÖVE games
 run their game loop and draw into the browser canvas; they do not need a
 default UI export. ZX instructions execute in the browser runtime, and C

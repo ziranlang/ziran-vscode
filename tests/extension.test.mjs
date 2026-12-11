@@ -8,6 +8,10 @@ const require=createRequire(import.meta.url),disposable={dispose(){}};
 const commands=new Map(),providers=new Map(),diagnostics=new Map(),executed=[];
 let pickSelection=undefined,manifestHits={};
 const vscode={
+  EventEmitter: class {
+    event = () => disposable;
+    dispose() {}
+  },
  commands:{registerCommand(name,callback){commands.set(name,callback);return disposable;},async executeCommand(name){executed.push(name);}},
  window:{createOutputChannel:()=>({append(){},appendLine(){},dispose(){}}),
   registerCustomEditorProvider:(name,provider)=>{providers.set(name,provider);return disposable;},

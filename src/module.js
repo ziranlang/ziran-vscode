@@ -1,78 +1,195 @@
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const vscode = require("vscode");
 const { compilerFor, runCompiler } = require("./cli");
-const { escapeHtml } = require("./diagnostics");
+const { editorHtml, moduleHtml } = require("./module-view");
 
-function moduleHtml(info) {
-  const root = Number.isInteger(info.root) ? info.modules[info.root] : null;
-  const modules = info.modules
-    .map((module, index) => {
-      const rows = module.exports
-        .map(
-          (value) => `
-      <tr><td>${escapeHtml(value.name)}</td><td><code>${escapeHtml(value.type)}</code></td></tr>`
-        )
-        .join("");
-      return `<section>
-      <h2>${index === info.root ? "Root module" : "Compiled module"} #${index}</h2>
-      <p>Module ID <code>${escapeHtml(module.id)}</code></p>
-      ${rows ? `<table><thead><tr><th>Export</th><th>Type</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>No exports</p>"}
-    </section>`;
-    })
-    .join("");
-  const slot = (index) =>
-    index < 0 ? `none (${escapeHtml(index)})` : `slot ${escapeHtml(index)}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-    body{font-family:var(--vscode-font-family);color:var(--vscode-editor-foreground);padding:12px;overflow-wrap:anywhere}
-    table{border-collapse:collapse}th,td{border:1px solid var(--vscode-panel-border);padding:4px 8px;text-align:left}
-    code{white-space:pre-wrap}section{margin-top:24px}
-  </style></head><body>
-    <h1>${escapeHtml(info.file || "ZX image")}</h1>
-    <p>Compiled ZX image · ${info.size} bytes · ${info.functions} functions</p>
-    <p>Root module ${root ? `#${info.root} · <code>${escapeHtml(root.id)}</code>` : "unavailable"}</p>
-    <p>Program entry ${slot(info.entry)} · UI entry ${slot(info.view)}</p>
-    <p>Module IDs can retain the original source filenames. An ID alone does not mean the image contains that source file.</p>
-    <p>Services · ${info.services.map(escapeHtml).join(", ") || "none"}</p>
-    <p>SHA-256 <code>${escapeHtml(info.sha256)}</code></p>
-    ${modules}</body></html>`;
+const PAGE_SIZE = 256;
+
+class ModuleDocument {
+  constructor(uri, saved, bytes, changes) {
+    this.uri = uri;
+    this.saved = saved;
+    this.bytes = bytes;
+    this.changes = changes;
+    this.page = 0;
+    this.revision = 0;
+  }
+
+  dispose() {
+    clearTimeout(this.timer);
+    this.webview = undefined;
+  }
+
+  send(message) {
+    this.webview?.postMessage(message);
+  }
+
+  showPage(offset) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= this.bytes.length) {
+      return;
+    }
+    this.page = offset - (offset % PAGE_SIZE);
+    const end = this.page + PAGE_SIZE;
+    this.send({
+      type: "page",
+      start: this.page,
+      bytes: Array.from(this.bytes.subarray(this.page, end)),
+      saved: Array.from(this.saved.subarray(this.page, end))
+    });
+  }
+
+  refresh(delay = 0) {
+    const revision = ++this.revision;
+    clearTimeout(this.timer);
+    this.send({ type: "inspecting", size: this.bytes.length });
+    this.timer = setTimeout(async () => {
+      const file = this.uri.fsPath;
+      // The digest and compiler must describe the same revision, including edits.
+      const input = Buffer.from(this.bytes);
+      const sha256 = createHash("sha256").update(input).digest("hex");
+      let html, error;
+      try {
+        const result = await runCompiler(
+          compilerFor(file),
+          ["inspect", "-", "--details"],
+          path.dirname(file),
+          { input }
+        );
+        if (result.code) {
+          throw Error(result.stderr.trim() || "Cannot inspect the ZX image.");
+        }
+        if (revision !== this.revision || !this.webview) {
+          return;
+        }
+        html = moduleHtml(JSON.parse(result.stdout));
+      } catch (failure) {
+        error = failure.message;
+      }
+      if (revision === this.revision) {
+        this.send({ type: "inspection", html, error, sha256 });
+      }
+    }, delay);
+  }
+
+  edit(offset, value) {
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset >= this.bytes.length ||
+      !Number.isInteger(value) ||
+      value < 0 ||
+      value > 255
+    ) {
+      return;
+    }
+    const previous = this.bytes[offset];
+    if (value === previous) {
+      return;
+    }
+    const apply = (byte) => {
+      this.bytes[offset] = byte;
+      this.send({ type: "byte", offset, value: byte });
+      this.refresh(300);
+    };
+    apply(value);
+    this.changes.fire({
+      document: this,
+      label: `Edit byte at 0x${offset.toString(16).toUpperCase()}`,
+      undo: () => apply(previous),
+      redo: () => apply(value)
+    });
+  }
+
+  async save(destination, token) {
+    const snapshot = Buffer.from(this.bytes);
+    const original = destination.toString() === this.uri.toString();
+    if (original && !this.saved.equals(await vscode.workspace.fs.readFile(this.uri))) {
+      throw Error(
+        "The ZX file changed on disk. Use Save As to keep your edits or revert to reload it."
+      );
+    }
+    if (token.isCancellationRequested) {
+      throw new vscode.CancellationError();
+    }
+    await vscode.workspace.fs.writeFile(destination, snapshot);
+    if (original) {
+      this.saved = snapshot;
+      this.showPage(this.page);
+    }
+  }
+
+  async revert() {
+    this.saved = Buffer.from(await vscode.workspace.fs.readFile(this.uri));
+    this.bytes = Buffer.from(this.saved);
+    this.refresh();
+    this.showPage(this.page < this.bytes.length ? this.page : 0);
+  }
 }
 
 function registerModuleViewer(context) {
-  context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(
-      "ziran.moduleViewer",
-      {
-        openCustomDocument(uri) {
-          return { uri, dispose() {} };
-        },
-        async resolveCustomEditor(document, panel) {
-          panel.webview.options = { enableScripts: false };
-          try {
-            const file = document.uri.fsPath;
-            const result = await runCompiler(
-              compilerFor(file),
-              ["inspect", file],
-              path.dirname(file)
+  const changes = new vscode.EventEmitter();
+  const provider = {
+    onDidChangeCustomDocument: changes.event,
+    async openCustomDocument(uri, { backupId }) {
+      const saved = Buffer.from(await vscode.workspace.fs.readFile(uri));
+      const bytes = backupId
+        ? await vscode.workspace.fs.readFile(vscode.Uri.parse(backupId))
+        : saved;
+      return new ModuleDocument(uri, saved, Buffer.from(bytes), changes);
+    },
+    resolveCustomEditor(document, panel) {
+      const { webview } = panel;
+      const root = vscode.Uri.joinPath(context.extensionUri, "src");
+      document.webview = webview;
+      webview.options = { enableScripts: true, localResourceRoots: [root] };
+      const listener = webview.onDidReceiveMessage((message) => {
+        switch (message?.type) {
+          case "ready":
+            document.refresh();
+            document.showPage(
+              message.offset < document.bytes.length ? message.offset : 0
             );
-            if (result.code !== 0) {
-              throw Error(result.stderr.trim());
-            }
-            const bytes = await fs.readFile(file);
-            panel.webview.html = moduleHtml({
-              ...JSON.parse(result.stdout),
-              file: path.basename(file),
-              size: bytes.length,
-              sha256: createHash("sha256").update(bytes).digest("hex")
-            });
-          } catch (error) {
-            panel.webview.html = `<!doctype html><p>${escapeHtml(error.message)}</p>`;
-          }
+            break;
+          case "page":
+            document.showPage(message.offset);
+            break;
+          case "edit":
+            document.edit(message.offset, message.value);
+            break;
         }
-      },
-      { supportsMultipleEditorsPerDocument: false }
-    )
+      });
+      panel.onDidDispose(() => {
+        listener.dispose();
+        if (document.webview === webview) {
+          document.webview = undefined;
+        }
+      });
+      webview.html = editorHtml(
+        webview,
+        root,
+        path.basename(document.uri.fsPath),
+        PAGE_SIZE
+      );
+    },
+    saveCustomDocument: (document, token) => document.save(document.uri, token),
+    saveCustomDocumentAs: (document, destination, token) =>
+      document.save(destination, token),
+    revertCustomDocument: (document) => document.revert(),
+    async backupCustomDocument(document, { destination }, token) {
+      await document.save(destination, token);
+      return {
+        id: destination.toString(),
+        delete: () => vscode.workspace.fs.delete(destination)
+      };
+    }
+  };
+  context.subscriptions.push(
+    changes,
+    vscode.window.registerCustomEditorProvider("ziran.moduleViewer", provider, {
+      supportsMultipleEditorsPerDocument: false,
+      webviewOptions: { enableFindWidget: true }
+    })
   );
 }
 

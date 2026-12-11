@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Inspect ZX sections, module records, export slots, compiled functions and
+  resource payloads. Jump to their offsets in a paged hex editor with ASCII,
+  byte replacement, undo, redo and save. Refresh inspection and SHA-256 from
+  the edited bytes, including unsaved changes.
+
 - Update the running preview as you edit, including unsaved sources and imports.
   Reload single-file Lua callbacks inside the game and send compiled ZX updates
   to the existing webview for linked apps. Show errors in place and retry on edit.
