@@ -72,5 +72,9 @@ Development: `npm ci`, `npm test` and `npm run package` build the extension.
 `npm run test:host` runs the extension-host suite in a private VS Code window;
 set `ZIRAN_TEST_ENTRY`, `ZIRAN_TEST_MODE`, `ZIRAN_TEST_COMPILER` and
 `ZIRAN_TEST_WORKSPACE` to select the scenario; set `ZIRAN_TEST_EMCC` to the
-Emscripten executable to exercise the same setting used by installed extensions. The extension identifier is
+Emscripten executable to exercise the same setting used by installed extensions.
+The `love-preview` mode expects a Love entry drawing dark text on white (such
+as Voyki): it checks pixels read from the actual webview WebGL frame. The
+private display uses explicit software WebGL, and never changes the owner
+window or its graphics settings. The extension identifier is
 `ziranlang.ziran`. Ordinary changes are recorded under Unreleased.

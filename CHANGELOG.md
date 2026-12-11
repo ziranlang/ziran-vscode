@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify LÖVE preview rendering in the private extension host, including the
+  default font and visible text, instead of accepting build artifacts alone.
+
 - Discover `~/emsdk/upstream/emscripten/emcc` through the web builder when the
   editor PATH lacks Emscripten, while honoring `ziran.emcc` and `EMCC`. Report
   web build errors without the redundant `ziran: node failed` message.

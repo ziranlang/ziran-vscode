@@ -28,6 +28,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS \
   -u ELECTRON_RUN_AS_NODE \
   HARMONY_DESKTOP_RECOVERY=0 \
   xvfb-run -a "$(dirname "$(readlink -f "$(command -v codium)")")/../codium" \
+    --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader \
     --extensionDevelopmentPath="$root" \
     --extensionTestsPath="$root/tests/host" \
     --user-data-dir="$ZIRAN_TEST_USER_DATA" \
