@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Update the running preview as you edit, including unsaved sources and imports.
+  Reload single-file Lua callbacks inside the game and send compiled ZX updates
+  to the existing webview for linked apps. Show errors in place and retry on edit.
+
+- Identify the opened ZX file separately from the compiler's root module and
+  source-derived module IDs. Show the compiler's entry slots and typed exports.
+
 - Show the preview entry's actual root module and typed exports, with guidance
   for selecting an app entry or exporting a UI. Keep main, canvas and initializer
   apps previewable without a default UI export.

@@ -9,20 +9,32 @@ manifest-free workspaces with several entries ask which app to run. The
 selected app is saved per workspace and rebuilt when the preview is restored
 after reopening the editor.
 
-Sources compile through the Ziran C compiler to ZX; the browser host displays
-that same module. Changes to the entry's sources, stylesheets, resources and
-imported module sources — TypeScript, Lua and C — rebuild the selected app
-without taking focus from your editor, including changes written by subtasks
-and other tools. Build and runtime errors appear in the preview and Ziran
-output; compiler diagnostics also appear in Problems. Play, Refresh, Build and
-Run Native save edited text files first, including imported components and
-stylesheets. Untitled documents stay unsaved; save an untitled app before
-running it. A failed save cancels the build.
+Play and **Ziran: Refresh Preview** read unsaved changes to existing source
+files and stylesheets. Keep typing in the editor to update the running app.
+The preview also watches imported modules and changes written by other tools.
+Save untitled files first so the compiler can resolve imports.
+
+For a single Lua entry such as Voyki's `main.lua`, the preview compiles
+edits inside the running game. It replaces LÖVE callbacks between frames,
+keeps globals and matching mutable callback locals, and runs `love.load`
+again when its code or captured settings change. Top-level code runs on
+each edit. An error can leave side effects in game objects or native resources.
+Use **Refresh Preview** to start over.
+
+TypeScript, TSX, linked Lua imports, custom game loops and changes to other
+files compile to a new ZX image in the same webview. Matching scalar signals
+can keep their values. Replacing a canvas app's image restarts its game loop.
+Changes to the project's web providers or configuration rebuild the web host.
+Errors appear in the preview and Ziran output. Compiler diagnostics also appear
+in Problems, and correcting the source updates the preview again.
 
 **Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it
-in the native host from a terminal. Sources run directly without a manifest.
-Opening a `.zx` image shows its modules, typed exports, functions, entry
-points, services, size and hash, using the compiler's own inspector.
+in the native host from a terminal. These two commands save edited files first.
+A failed save cancels the build. Sources run directly without a manifest.
+Opening a `.zx` image shows its filename, root module, typed exports, functions,
+entry points, services, size and hash using the compiler's own inspector. For
+example, `audio.zx` can contain a compiled module whose ID is `audio.ts`.
+The ID alone says nothing about whether the source text is included.
 
 Lua apps preview through the same web pipeline as TypeScript. LÖVE games
 run their game loop and draw into the browser canvas; they do not need a

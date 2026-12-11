@@ -12,3 +12,4 @@ backup/**
 
 AGENTS.md
 build/**
+.kanban/**
