@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Show the preview entry's actual root module and typed exports, with guidance
+  for selecting an app entry or exporting a UI. Keep main, canvas and initializer
+  apps previewable without a default UI export.
+
 - Verify LÖVE preview rendering in the private extension host, including the
   default font and visible text, instead of accepting build artifacts alone.
 

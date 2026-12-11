@@ -7,6 +7,7 @@ const {collectDiagnostics,escapeHtml} = require('./diagnostics');
 const {FileDialogs} = require('./files/host');
 const {filePicker} = require('./files/webview');
 const {assetsDirectoryFor} = require('./project');
+const { entryDetails } = require("./entry-details");
 const REBUILD_PATTERN=/\.(tsx?|lua|c|h|css|txt|png|webp|svg|jpg|jpeg|gif|wav|ogg|mp3|toml|json|zx)$/;
 class Preview {
   constructor(context,channel,diagnostics) {
@@ -67,7 +68,7 @@ class Preview {
       },true);
       addEventListener('unhandledrejection',event=>report(event.reason));
     </script>`;
-    html=html.replace(/<body\b[^>]*>/i,tag=>tag+report);
+    html=html.replace(/<body\b[^>]*>/i,tag=>tag+report+(this.entryInfo?.html || ""));
     if(this.view===view && this.root===root && this.revision===revision && !this.loading && !this.error && !this.disposed && !this.relocating) {
       this.files.reset(webview,nonce);webview.html=html;
     }
@@ -123,7 +124,10 @@ class Preview {
         const info=await runCompiler(command,['inspect',path.join(output,'index-web.zx')],path.dirname(source));
         if(this.disposed) break;
         if(info.code!==0) throw Error(info.stderr.trim() || 'Cannot inspect the built ZX module.');
-        const {modules}=JSON.parse(info.stdout);
+        const inspection = JSON.parse(info.stdout);
+        const {modules} = inspection;
+        this.entryInfo = entryDetails(inspection, source);
+        this.channel.appendLine(this.entryInfo.text);
         this.watch([sourceRoot,...modules.filter(module=>/\.(tsx?|lua|c|h|zx)$/.test(module.id))
           .map(module=>path.dirname(path.resolve(path.dirname(source),module.id)))]);
         // Module initializers can own the event loop and canvas without an
