@@ -38,7 +38,7 @@ function activate(context) {
       { save: false }
     );
     if (source) {
-      await preview.open(source);
+      await preview.open(source, { refresh: true });
     }
   });
   register("ziran.build", async (uri) => {

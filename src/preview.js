@@ -173,7 +173,7 @@ class Preview {
       webview.html = html;
     }
   }
-  async open(source, { focus = true } = {}) {
+  async open(source, { focus = true, refresh = false } = {}) {
     if (this.disposed) {
       return;
     }
@@ -183,11 +183,20 @@ class Preview {
       if (this.disposed) {
         return;
       }
-      await this.restoreLocation();
+      if (!refresh && this.source === source && this.view && this.root && !this.error) {
+        // Keep the current game and flush edits that are still being debounced.
+        clearTimeout(this.timer);
+        this.timer = null;
+        await this.reload();
+        if (!this.view?.visible) {
+          await vscode.commands.executeCommand("ziran.preview.focus");
+        }
+        return;
+      }
     }
-    if (this.disposed) {
-      return;
-    }
+    // Sidebar placement and compilation are independent. Only displaying the
+    // result needs to wait until VS Code finishes moving the view.
+    const placement = focus && !this.restored ? this.restoreLocation() : null;
     clearTimeout(this.timer);
     this.timer = null;
     this.changes.clear();
@@ -198,12 +207,18 @@ class Preview {
     this.sent = null;
     this.pending = source;
     if (!this.running) {
-      this.running = this.buildPending().finally(() => {
+      this.running = this.buildPending(placement).finally(() => {
         this.running = null;
         if (this.changes.size) {
           void this.reload();
         }
       });
+    }
+    if (placement) {
+      await placement;
+      if (this.loading) {
+        await this.render();
+      }
     }
     // Show the build state immediately, including on the first Play. Otherwise
     // a cold build leaves the sidebar closed until compilation has finished.
@@ -212,7 +227,7 @@ class Preview {
     }
     await this.running;
     // Layout restoration can dispose the loading view; reveal the completed result.
-    if (focus && !this.disposed) {
+    if (focus && !this.disposed && !this.view?.visible) {
       await vscode.commands.executeCommand("ziran.preview.focus");
     }
   }
@@ -229,7 +244,7 @@ class Preview {
       this.relocating = false;
     }
   }
-  async buildPending() {
+  async buildPending(placement) {
     while (this.pending && !this.disposed) {
       const source = this.pending;
       this.pending = null;
@@ -248,18 +263,17 @@ class Preview {
       this.loading = true;
       this.error = null;
       try {
-        await this.context.workspaceState.update("preview.source", source);
-        if (this.disposed) {
-          break;
-        }
-        await this.render();
         const command = compilerFor(source);
         const stem = path.join(output, "index");
-        const result = await this.compile(command, "web", stem);
+        const [result] = await Promise.all([
+          this.compile(command, "web", stem),
+          this.context.workspaceState.update("preview.source", source),
+          placement,
+          this.render()
+        ]);
         if (this.disposed) {
           break;
         }
-        this.channel.append(result.stdout);
         this.channel.append(result.stderr);
         collectDiagnostics(result.stderr, path.dirname(source), this.diagnostics);
         if (result.code !== 0) {
@@ -267,18 +281,7 @@ class Preview {
             result.stderr.trim() || "Ziran build failed. See the Ziran output channel."
           );
         }
-        const info = await runCompiler(
-          command,
-          ["inspect", path.join(output, "index-web.zx")],
-          path.dirname(source)
-        );
-        if (this.disposed) {
-          break;
-        }
-        if (info.code !== 0) {
-          throw Error(info.stderr.trim() || "Cannot inspect the built ZX module.");
-        }
-        const inspection = JSON.parse(info.stdout);
+        const inspection = JSON.parse(result.stdout);
         const { modules } = inspection;
         this.entryInfo = entryDetails(inspection, source);
         this.channel.appendLine(this.entryInfo.text);
@@ -329,7 +332,8 @@ class Preview {
     }
     this.channel.appendLine(`$ ${command} ${args.join(" ")}`);
     return runCompiler(command, args, path.dirname(this.source), {
-      environment: target === "web" ? { ZIRAN_WEB_PREVIEW: "1" } : {},
+      environment:
+        target === "web" ? { ZIRAN_WEB_PREVIEW: "1", ZIRAN_PREVIEW_INSPECT: "1" } : {},
       input: this.overlaid.size ? JSON.stringify(overlay) : undefined
     });
   }
@@ -411,10 +415,13 @@ class Preview {
     this.changes.add(uri.fsPath);
     this.edit++;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.reload();
-    }, 75);
+    this.timer = setTimeout(
+      () => {
+        this.timer = null;
+        void this.reload();
+      },
+      uri.fsPath === this.source && this.source.endsWith(".lua") ? 15 : 75
+    );
   }
   reloadError(message) {
     this.channel.appendLine(`Preview update error: ${message}`);

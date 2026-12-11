@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reuse the running preview when Play is pressed again, apply pending Lua edits
+  sooner and get the module list directly from the web build. Refresh Preview
+  still starts a new session.
+
 - Inspect ZX sections, module records, export slots, compiled functions and
   resource payloads. Jump to their offsets in a paged hex editor with ASCII,
   byte replacement, undo, redo and save. Refresh inspection and SHA-256 from

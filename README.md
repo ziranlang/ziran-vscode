@@ -12,7 +12,10 @@ after reopening the editor.
 Play and **Ziran: Refresh Preview** read unsaved changes to existing source
 files and stylesheets. Keep typing in the editor to update the running app.
 The preview also watches imported modules and changes written by other tools.
-Save untitled files first so the compiler can resolve imports.
+Play on the current entry shows the running app and applies pending edits.
+Refresh starts the app over. Both use the current checkout's compiler, which
+returns the preview's entry and imports during the build. Save untitled files
+first so the compiler can resolve imports.
 
 For a single Lua entry such as Voyki's `main.lua`, the preview compiles
 edits inside the running game. It replaces LÖVE callbacks between frames,
@@ -68,7 +71,7 @@ source language.
 
 Set `ziran.command` to the replacement checkout's `ziran` command when it
 cannot be found above the source or workspace. ZX/native compilation needs a
-C compiler and Make. Preview packaging also needs Node 22.18+ and the
+C compiler, Make, Python 3 and `ar`. Preview packaging also needs Node 22.18+ and the
 checkout's `npm ci`; web previews backed by native modules need the checkout's
 Emscripten (`emcc`). Set `ziran.emcc` to its executable path when VS Code's
 extension host does not have it on `PATH`; this supplies `EMCC` to preview and
