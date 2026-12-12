@@ -149,7 +149,12 @@ async function sourceFor(uri, { save = true } = {}) {
   return source;
 }
 
-function runCompiler(command, args, cwd, { environment = {}, input } = {}) {
+function runCompiler(
+  command,
+  args,
+  cwd,
+  { environment = {}, input, binary = false } = {}
+) {
   return new Promise((resolve, reject) => {
     const child = execFile(
       command,
@@ -157,13 +162,14 @@ function runCompiler(command, args, cwd, { environment = {}, input } = {}) {
       {
         cwd,
         env: { ...compilerEnvironment(cwd), ...environment },
-        maxBuffer: 32 * 1024 * 1024
+        encoding: binary ? null : "utf8",
+        maxBuffer: binary ? Infinity : 32 * 1024 * 1024
       },
       (error, stdout, stderr) =>
         resolve({
           code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
           stdout,
-          stderr: stderr || (error ? error.message : "")
+          stderr: stderr?.toString() || (error ? error.message : "")
         })
     );
     if (input !== undefined) {

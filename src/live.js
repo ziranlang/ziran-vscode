@@ -3,6 +3,12 @@
 function livePreview(editor, session) {
   let latest = 0;
   let applying = Promise.resolve();
+  let errorTimer;
+  function showEditError(message) {
+    // Incomplete expressions are normal while typing. Keep the last working
+    // frame visible and show the diagnostic if the edit stays invalid.
+    errorTimer = setTimeout(() => show(message), 350);
+  }
   function show(message) {
     let notice = document.getElementById("ziran-preview-error");
     if (!notice) {
@@ -49,12 +55,13 @@ function livePreview(editor, session) {
       return;
     }
     latest = data.id;
+    clearTimeout(errorTimer);
     applying = applying.then(async () => {
       if (latest !== data.id) {
         return;
       }
       if (data.error) {
-        show(data.error);
+        showEditError(data.error);
         return;
       }
       const reply = { type: "preview-result", session, id: data.id };
@@ -69,7 +76,9 @@ function livePreview(editor, session) {
           return;
         }
         const message = error instanceof Error ? error.message : String(error);
-        show(message);
+        if (error?.code !== "ZIRAN_HOST_CHANGED") {
+          showEditError(message);
+        }
         editor.postMessage({ ...reply, error: message, code: error?.code });
       }
     });

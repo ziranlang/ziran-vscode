@@ -35,6 +35,7 @@ class Preview {
     this.edit = 0;
     this.changes = new Set();
     this.overlaid = new Set();
+    this.edited = new Set();
     this.session = null;
     this.ready = false;
     this.updating = false;
@@ -106,7 +107,7 @@ class Preview {
     }
   }
   async render() {
-    if (!this.view || this.relocating) {
+    if (!this.view || this.relocating || this.loading) {
       return;
     }
     const view = this.view,
@@ -122,9 +123,9 @@ class Preview {
           ]
         : []
     };
-    if (this.loading || this.error || !this.root) {
+    if (this.error || !this.root) {
       this.files.dispose();
-      webview.html = `<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.loading ? `Building ${path.basename(this.source)}…` : this.error || "Run Ziran: Preview App to build and preview a Ziran app entry. Open a source file or a ziran.toml project, or pick an entry when asked.")}</p></body></html>`;
+      webview.html = `<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.error || "Run Ziran: Preview App to build and preview a Ziran app entry. Open a source file or a ziran.toml project, or pick an entry when asked.")}</p></body></html>`;
       return;
     }
     const base = webview.asWebviewUri(vscode.Uri.file(this.root + path.sep)).toString();
@@ -184,7 +185,7 @@ class Preview {
         return;
       }
       if (!refresh && this.source === source && this.view && this.root && !this.error) {
-        // Keep the current game and flush edits that are still being debounced.
+        // Keep the current game and flush pending edits.
         clearTimeout(this.timer);
         this.timer = null;
         await this.reload();
@@ -216,12 +217,8 @@ class Preview {
     }
     if (placement) {
       await placement;
-      if (this.loading) {
-        await this.render();
-      }
     }
-    // Show the build state immediately, including on the first Play. Otherwise
-    // a cold build leaves the sidebar closed until compilation has finished.
+    // Leave the current webview untouched until the replacement is ready.
     if (focus && !this.disposed) {
       await vscode.commands.executeCommand("ziran.preview.focus");
     }
@@ -268,8 +265,7 @@ class Preview {
         const [result] = await Promise.all([
           this.compile(command, "web", stem),
           this.context.workspaceState.update("preview.source", source),
-          placement,
-          this.render()
+          placement
         ]);
         if (this.disposed) {
           break;
@@ -317,7 +313,7 @@ class Preview {
     for (const document of vscode.workspace.textDocuments) {
       const { scheme, fsPath } = document.uri;
       if (
-        document.isDirty &&
+        (document.isDirty || this.edited.has(document)) &&
         scheme === "file" &&
         OVERLAY_PATTERN.test(fsPath) &&
         this.watches(fsPath)
@@ -326,7 +322,12 @@ class Preview {
       }
     }
     this.overlaid = new Set(Object.keys(overlay));
-    const args = ["build", this.source, "--target", target, "-o", output];
+    // Stream the linked image without creating a file and public declarations
+    // for each keystroke. The first build also supplies the browser host.
+    const args =
+      target === "zx"
+        ? ["encode", this.source]
+        : ["build", this.source, "--target", target, "-o", output];
     if (this.overlaid.size) {
       args.push("--overlay-stdin");
     }
@@ -334,6 +335,7 @@ class Preview {
     return runCompiler(command, args, path.dirname(this.source), {
       environment:
         target === "web" ? { ZIRAN_WEB_PREVIEW: "1", ZIRAN_PREVIEW_INSPECT: "1" } : {},
+      binary: target === "zx",
       input: this.overlaid.size ? JSON.stringify(overlay) : undefined
     });
   }
@@ -346,12 +348,18 @@ class Preview {
             document.uri.scheme === "file" &&
             OVERLAY_PATTERN.test(document.uri.fsPath)
           ) {
-            this.changed(document.uri);
+            // VS Code can deliver the first content change before isDirty
+            // becomes true. The document already contains the new version.
+            if (this.watches(document.uri.fsPath)) {
+              this.edited.add(document);
+              this.changed(document.uri, true);
+            }
           }
         }
       );
       this.closed = vscode.workspace.onDidCloseTextDocument((document) => {
-        if (this.overlaid.delete(document.uri.fsPath)) {
+        const edited = this.edited.delete(document);
+        if (this.overlaid.delete(document.uri.fsPath) || edited) {
           this.changed(document.uri);
         }
       });
@@ -399,7 +407,12 @@ class Preview {
         .some((part) => ["build", "node_modules", ".git"].includes(part))
     );
   }
-  changed(uri) {
+  saved(document) {
+    this.edited.delete(document);
+    this.overlaid.delete(document.uri.fsPath);
+    this.changed(document.uri);
+  }
+  changed(uri, editing = false) {
     if (
       this.disposed ||
       !this.source ||
@@ -415,13 +428,18 @@ class Preview {
     this.changes.add(uri.fsPath);
     this.edit++;
     clearTimeout(this.timer);
-    this.timer = setTimeout(
-      () => {
+    this.timer = null;
+    if (editing) {
+      // Start on this event. While a compile is in flight, reload() collects
+      // newer edits into a single snapshot instead of queueing every version.
+      void this.reload();
+    } else {
+      // A save can emit several file watcher events, including a rename.
+      this.timer = setTimeout(() => {
         this.timer = null;
         void this.reload();
-      },
-      uri.fsPath === this.source && this.source.endsWith(".lua") ? 15 : 75
-    );
+      }, 8);
+    }
   }
   reloadError(message) {
     this.channel.appendLine(`Preview update error: ${message}`);
@@ -459,7 +477,7 @@ class Preview {
     if (!this.ready) {
       return;
     }
-    const { session, edit: id, root, view } = this;
+    const { session, edit: id, view } = this;
     const start = Date.now();
     const current = () =>
       !this.disposed && this.session === session && this.edit === id;
@@ -474,7 +492,7 @@ class Preview {
       ) {
         const document = vscode.workspace.textDocuments.find(
           (document) =>
-            document.isDirty &&
+            (document.isDirty || this.edited.has(document)) &&
             document.uri.scheme === "file" &&
             document.uri.fsPath === source
         );
@@ -494,15 +512,20 @@ class Preview {
         }
       }
       if (!update) {
-        let file = source;
-        if (!source.endsWith(".zx")) {
-          file = path.join(root, "index-reload.zx");
-          const result = await this.compile(compilerFor(source), "zx", file);
+        let bytes;
+        if (source.endsWith(".zx")) {
+          bytes = await fs.readFile(source);
+        } else {
+          const result = await this.compile(compilerFor(source), "zx");
           if (result.code) {
             throw Error(result.stderr.trim() || "ZX compilation failed.");
           }
+          bytes = result.stdout;
         }
-        update = { kind: "zx", image: new Uint8Array(await fs.readFile(file)) };
+        update = {
+          kind: "zx",
+          image: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length)
+        };
       }
       if (!current()) {
         return;
@@ -548,6 +571,7 @@ class Preview {
   dispose() {
     this.files.dispose();
     this.disposed = true;
+    this.edited.clear();
     this.documents?.dispose();
     this.closed?.dispose();
     this.pending = null;

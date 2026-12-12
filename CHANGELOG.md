@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Send unsaved edits immediately, including the first keystroke and edits to
+  imports. Keep the running preview visible while compiling, stream linked ZX
+  images directly and show persistent edit errors in place.
+
 - Show ZX module paths and C origins with collapsible root/dependency records,
   export slots and ZX value kinds. Remove interface source IDs and TypeScript
   signatures from the inspector. Preview details describe the app's actual

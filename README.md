@@ -11,7 +11,9 @@ after reopening the editor.
 
 Play and **Ziran: Refresh Preview** read unsaved changes to existing source
 files and stylesheets. Keep typing in the editor to update the running app.
-The preview also watches imported modules and changes written by other tools.
+Edits go straight to the running preview, including the first change before
+VS Code marks a buffer dirty. The preview also watches imported modules and
+changes written by other tools.
 Play on the current entry shows the running app and applies pending edits.
 Refresh starts the app over. Both use the current checkout's compiler, which
 returns the preview's entry and imports during the build. Save untitled files
@@ -25,7 +27,7 @@ each edit. An error can leave side effects in game objects or native resources.
 Use **Refresh Preview** to start over.
 
 TypeScript, TSX, linked Lua imports, custom game loops and changes to other
-files compile to a new ZX image in the same webview. Matching scalar signals
+files stream a new ZX image into the same webview. Matching scalar signals
 can keep their values. Replacing a canvas app's image restarts its game loop.
 Changes to the project's web providers or configuration rebuild the web host.
 Errors appear in the preview and Ziran output. Compiler diagnostics also appear

@@ -70,7 +70,7 @@ function activate(context) {
     terminal.sendText(`${quote(compilerFor(source))} run ${quote(source)}`);
   });
   context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument((document) => preview.changed(document.uri))
+    vscode.workspace.onDidSaveTextDocument((document) => preview.saved(document))
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
