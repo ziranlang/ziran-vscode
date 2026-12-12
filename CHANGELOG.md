@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show ZX module paths and C origins with collapsible root/dependency records,
+  export slots and ZX value kinds. Remove interface source IDs and TypeScript
+  signatures from the inspector. Preview details describe the app's actual
+  frontend, including Lua/LÖVE, without TypeScript component guidance for Lua.
+
 - Reuse the running preview when Play is pressed again, apply pending Lua edits
   sooner and get the module list directly from the web build. Refresh Preview
   still starts a new session.
@@ -15,10 +20,9 @@
   Reload single-file Lua callbacks inside the game and send compiled ZX updates
   to the existing webview for linked apps. Show errors in place and retry on edit.
 
-- Identify the opened ZX file separately from the compiler's root module and
-  source-derived module IDs. Show the compiler's entry slots and typed exports.
+- Show the opened ZX file and compiler entry slots.
 
-- Show the preview entry's actual root module and typed exports, with guidance
+- Show the preview entry's actual root module and exports, with guidance
   for selecting an app entry or exporting a UI. Keep main, canvas and initializer
   apps previewable without a default UI export.
 

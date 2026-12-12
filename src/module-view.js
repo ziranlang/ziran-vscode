@@ -1,6 +1,7 @@
 const { randomBytes } = require("node:crypto");
 const vscode = require("vscode");
 const { escapeHtml: escape } = require("./diagnostics");
+const { moduleIdentity, moduleOrigin } = require("./module-info");
 
 function count(value, noun) {
   return `${escape(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -19,7 +20,7 @@ function address({ offset, size }) {
   return `<button class="address" data-offset="${offset}" title="Show in hex editor">0x${hex}</button>`;
 }
 
-function exportList(module, index, info) {
+function exportList(module, index, info, file) {
   const root = index === info.root;
   const rows = module.exports.map((value) => {
     const labels = [];
@@ -30,18 +31,20 @@ function exportList(module, index, info) {
       labels.push("UI");
     }
     return `<tr><td>${escape(value.slot ?? "—")} ${labels.join(" · ")}</td>
-      <td><code>${escape(value.name)}</code></td><td>${escape(value.kind ?? "—")}</td>
-      <td><code>${escape(value.type)}</code></td></tr>`;
+      <td><code>${escape(value.name)}</code></td><td>${escape(value.kind)}</td></tr>`;
   });
-  return `<article>
-    <h2>${root ? "Root module" : "Module"} #${index} · <code>${escape(module.id)}</code></h2>
+  const bindings = module.nativeBindings.map((name) => `<code>${escape(name)}</code>`);
+  return `<details${root ? " open" : ""}>
+    <summary>${root ? "Root module" : "Dependency"} · <code>${escape(moduleIdentity(info, index, file))}</code></summary>
+    <p>${escape(moduleOrigin(module))}</p>
     <p>${count(rows.length, "export")} · ${count(module.slots, "global slot")} · Initializer #${escape(module.init)}
       · Record ${address(module)} (${escape(module.size)} bytes)</p>
-    ${rows.length ? table(["Slot", "Export", "Kind", "Type"], rows) : ""}
-  </article>`;
+    ${rows.length ? table(["Slot", "Export", "ZX value kind"], rows) : ""}
+    ${bindings.length ? `<h3>C host bindings</h3><p>${bindings.join(", ")}</p>` : ""}
+  </details>`;
 }
 
-function moduleHtml(info) {
+function moduleHtml(info, file) {
   const root = info.modules[info.root];
   const slot = (index) =>
     index < 0 ? `none (${escape(index)})` : `slot ${escape(index)}`;
@@ -55,18 +58,23 @@ function moduleHtml(info) {
   );
   const functions = (info.functionTable || []).map(
     (fn, index) =>
-      `<tr><td>${index}</td><td><code>${escape(fn.name)}(${fn.parameters.map(escape).join(", ")}) → ${escape(fn.result)}</code></td>
-      <td>#${escape(fn.module)} · ${escape(info.modules[fn.module].id)}</td>
+      `<tr><td>${index}</td><td><code>${escape(fn.name)}</code></td>
+      <td>${escape(fn.parameters.join(", ") || "none")}</td><td>${escape(fn.result)}</td>
+      <td><code>${escape(moduleIdentity(info, fn.module, file))}</code></td>
       <td>${escape(fn.instructions)}</td><td>${escape(fn.captures)}</td><td>${escape(fn.locals)}</td>
       <td>${escape(fn.registers)}</td><td>${address(fn)}</td><td>${escape(fn.size)}</td></tr>`
   );
-  const modules = info.modules.map((module, index) => exportList(module, index, info));
+  const modules = info.modules.map((module, index) => ({ module, index }));
+  const dependencies = modules
+    .filter(({ index }) => index !== info.root)
+    .sort((a, b) => a.module.identity.localeCompare(b.module.identity));
   const exports = info.modules.reduce((sum, module) => sum + module.exports.length, 0);
   return `<section id="overview">
-    <h2>Root module ${root ? `#${escape(info.root)} · <code>${escape(root.id)}</code>` : "unavailable"}</h2>
-    <p class="hint">Module IDs can retain the original source filename even when the source text is absent.</p>
+    <h2>${root ? `<code>${escape(moduleIdentity(info, info.root, file))}</code>` : "Root module unavailable"}</h2>
+    <p class="hint">ZX is language agnostic. Export kinds and function arguments describe ZX values.</p>
     <dl>
       <dt>Format</dt><dd>${escape(info.format)} · version ${escape(info.version)}</dd>
+      <dt>Implementation</dt><dd>${root ? escape(moduleOrigin(root)) : "unavailable"}</dd>
       <dt>Program entry</dt><dd>${slot(info.entry)}</dd>
       <dt>UI entry</dt><dd>${slot(info.view)}</dd>
       <dt>Contents</dt><dd>${count(info.modules.length, "module")} · ${count(exports, "export")} · ${count(info.functions, "function")} · ${count(info.strings, "string")} · ${count(resources.length, "resource")}</dd>
@@ -76,10 +84,13 @@ function moduleHtml(info) {
     ${table(["Section", "Hex offset", "Bytes"], sectionRows)}
     ${resources.length ? `<h2>Resource payloads</h2>${table(["#", "MIME type", "Hex offset", "Bytes"], resources)}` : ""}
   </section>
-  <section id="exports" hidden>${modules.join("")}</section>
+  <section id="exports" hidden>
+    ${root ? exportList(root, info.root, info, file) : ""}
+    ${dependencies.length ? `<h2>Dependencies</h2>${dependencies.map(({ module, index }) => exportList(module, index, info, file)).join("")}` : ""}
+  </section>
   <section id="functions" hidden>
     <h2>Compiled functions</h2>
-    ${table(["#", "Function", "Module", "Instructions", "Captures", "Locals", "Registers", "Hex offset", "Bytes"], functions)}
+    ${table(["#", "Function", "ZX arguments", "ZX result", "Module", "Instructions", "Captures", "Locals", "Registers", "Hex offset", "Bytes"], functions)}
   </section>`;
 }
 

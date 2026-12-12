@@ -1,22 +1,26 @@
 const { escapeHtml } = require("./diagnostics");
+const { moduleIdentity, moduleOrigin, frontendLabel } = require("./module-info");
 
 // Use the compiler's root index, never the first dependency in the image.
 function entryDetails(info, source) {
   const root = Number.isInteger(info.root) ? info.modules[info.root] : null;
   const exports = root
-    ? root.exports.map((value) => `${value.name}: ${value.type}`).join("\n") || "(none)"
+    ? root.exports.map((value) => `${value.name} · ${value.kind}`).join("\n") ||
+      "(none)"
     : "Unavailable: rebuild the Ziran compiler to include the root module index.";
   const mode =
     info.view >= 0
       ? "Default UI entry detected."
-      : info.entry >= 0
-        ? "main() entry detected; it runs in the browser preview."
-        : "Module initializers run in the browser preview; they may create their own canvas or event loop.";
+      : frontendLabel(source, info) === "Lua / LÖVE"
+        ? "LÖVE callbacks run in the browser preview."
+        : info.entry >= 0
+          ? "main() entry detected; it runs in the browser preview."
+          : "Module initializers run in the browser preview; they may create their own canvas or event loop.";
   const guidance =
-    info.view >= 0
+    info.view >= 0 || source.endsWith(".lua")
       ? ""
-      : "No default UI entry was detected. If you expected a component preview, select the app entry declared in ziran.toml, or export default <YourComponent /> or a zero-argument function returning a UI element. A library's named exports alone do not select a UI. Canvas and initializer apps do not need a default UI export.";
-  const text = `Preview entry: ${source}\nRoot module: ${root?.id || "unknown"}\nExports:\n${exports}\n${mode}${guidance ? "\n" + guidance : ""}`;
+      : "For a component preview, select its app entry in ziran.toml. Canvas and initializer apps do not need a default UI export.";
+  const text = `Preview entry: ${source}\nFrontend: ${frontendLabel(source, info)}\nZX module: ${root ? moduleIdentity(info, info.root) : "unknown"}\nImplementation: ${root ? moduleOrigin(root) : "unavailable"}\nExports (ZX values):\n${exports}\n${mode}${guidance ? "\n" + guidance : ""}`;
   const html =
     info.view >= 0
       ? ""

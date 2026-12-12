@@ -1,7 +1,7 @@
 # Ziran for VS Code
 
-Open any Ziran app and run **Ziran: Preview App** — from a TypeScript/TSX
-or Lua source, from the explorer (including `ziran.toml`), or from the
+Open any Ziran app and run **Ziran: Preview App** — from a Lua, C or TypeScript/TSX
+source, from the explorer (including `ziran.toml`), or from the
 command palette, which also works with no editor open. The app runs in the
 Ziran view in the right (Secondary) Sidebar. Projects declare their entries
 in `ziran.toml` (`[package] entry` or named `[entries]`); projects and
@@ -34,15 +34,18 @@ in Problems, and correcting the source updates the preview again.
 **Ziran: Build** writes the source's ZX module. **Ziran: Run Native** runs it
 in the native host from a terminal. These two commands save edited files first.
 A failed save cancels the build. Sources run directly without a manifest.
-Opening a `.zx` image shows its filename, root module, typed exports, functions,
-entry points, services, size and hash using the compiler's own inspector. For
-example, `audio.zx` can contain a compiled module whose ID is `audio.ts`.
-The ID alone says nothing about whether the source text is included.
+Opening a `.zx` image shows its actual module path, exports, functions,
+entry points, services, size and hash using the compiler's own inspector.
+ZX modules are language agnostic. C implementations and C host bindings are
+identified separately from the app's frontend. Interface declaration filenames
+and TypeScript signatures are never presented as module implementations.
 
 The ZX editor uses `ziran inspect - --details` from the current Ziran checkout.
 **Overview** lists section sizes and resource payloads. **Modules & exports**
-shows each initializer, global slot count and typed export. **Functions**
-lists the compiled functions, including initializers and instruction counts.
+groups the root and dependencies by their `.zx` identities and shows each
+initializer, export slot, ZX value kind and C host binding. **Functions**
+lists compiled functions with separate ZX argument and result columns,
+including initializers and instruction counts.
 Click a hex offset to locate the record in **Hex editor**.
 
 Select a byte or ASCII character and type two hex digits to replace the byte.
@@ -61,9 +64,9 @@ locked module packages must include those bindings. If the compiler reports
 a missing web provider, update the app's package lock with `ziran update`
 after that module publishes web support.
 
-`.c` files are discovered as entries and handed to the compiler unchanged.
-The compiler does not compile C99 to ZX yet, so it reports that diagnostic in
-the preview and Problems instead of building a C app.
+`.c` entries compile through Ziran's portable C99 frontend into ZX. Host
+capabilities use explicit bindings. Unsupported C constructs appear in the
+preview and Problems as compiler diagnostics.
 
 TypeScript and TSX keep VS Code's built-in languages. This extension adds
 Ziran builds, app previews and ZX inspection; it does not register a Ziran

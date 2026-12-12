@@ -62,7 +62,10 @@ class ModuleDocument {
         if (revision !== this.revision || !this.webview) {
           return;
         }
-        html = moduleHtml(JSON.parse(result.stdout));
+        html = moduleHtml(
+          JSON.parse(result.stdout),
+          vscode.workspace.asRelativePath(this.uri)
+        );
       } catch (failure) {
         error = failure.message;
       }
@@ -168,7 +171,7 @@ function registerModuleViewer(context) {
       webview.html = editorHtml(
         webview,
         root,
-        path.basename(document.uri.fsPath),
+        vscode.workspace.asRelativePath(document.uri),
         PAGE_SIZE
       );
     },
