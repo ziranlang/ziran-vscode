@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shorten the hint in the empty preview.
+
 - Send unsaved edits immediately, including the first keystroke and edits to
   imports. Keep the running preview visible while compiling, stream linked ZX
   images directly and show persistent edit errors in place.

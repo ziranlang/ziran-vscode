@@ -125,7 +125,7 @@ class Preview {
     };
     if (this.error || !this.root) {
       this.files.dispose();
-      webview.html = `<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.error || "Run Ziran: Preview App to build and preview a Ziran app entry. Open a source file or a ziran.toml project, or pick an entry when asked.")}</p></body></html>`;
+      webview.html = `<!doctype html><html><body style="color:var(--vscode-foreground);font-family:var(--vscode-font-family);white-space:pre-wrap"><p>${escapeHtml(this.error || "Run Ziran: Preview App to preview your app.")}</p></body></html>`;
       return;
     }
     const base = webview.asWebviewUri(vscode.Uri.file(this.root + path.sep)).toString();
