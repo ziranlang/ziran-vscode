@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open the app preview in RSCode without calling VS Code's sidebar reset commands.
+
 - Shorten the hint in the empty preview.
 
 - Send unsaved edits immediately, including the first keystroke and edits to

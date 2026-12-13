@@ -230,6 +230,10 @@ class Preview {
   }
   async restoreLocation() {
     this.restored = true;
+    // RSCode places the view from the manifest and has no layout reset commands.
+    if (vscode.env?.uriScheme === "rscode") {
+      return;
+    }
     this.relocating = true;
     try {
       // A fresh container identity also avoids an old cached Activity Bar default.
