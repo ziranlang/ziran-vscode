@@ -4,7 +4,7 @@
   "description": "Build portable ZX modules and preview TypeScript/TSX and Lua apps directly in the sidebar.",
   "version": "0.1.0",
   "publisher": "ziranlang",
-  "license": "MIT",
+  "license": "BSD-3-Clause",
   "icon": "icons/extension.png",
   "repository": {
     "type": "git",

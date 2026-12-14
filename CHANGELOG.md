@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- License the extension under BSD-3-Clause.
+
 - Open the app preview in RSCode without calling VS Code's sidebar reset commands.
 
 - Shorten the hint in the empty preview.
