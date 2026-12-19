@@ -134,6 +134,7 @@ test("activation exposes Ziran commands, its sidebar, and the ZX viewer", () => 
 });
 test("WebKit preview errors retain the message and frames", () => {
   const { livePreview } = require("../src/live.js");
+  class HTMLScriptElement {}
   const listeners = {};
   const notice = {};
   let report;
@@ -141,8 +142,18 @@ test("WebKit preview errors retain the message and frames", () => {
     addEventListener: (name, listener) => (listeners[name] = listener),
     document: { getElementById: () => notice },
     editor: { postMessage: (message) => (report = message) },
-    Error
+    Error,
+    ErrorEvent: class {},
+    HTMLScriptElement
   });
+  const target = new HTMLScriptElement();
+  target.src = "optional.js";
+  target.onerror = () => {};
+  listeners.error({ target });
+  assert.equal(report, undefined);
+  target.onerror = null;
+  listeners.error({ target });
+  assert.equal(report.message, "Cannot load preview script: optional.js");
   const reason = new Error("WebAssembly compilation failed");
   reason.stack = "instantiate@index.js:42";
   listeners.unhandledrejection({ reason });

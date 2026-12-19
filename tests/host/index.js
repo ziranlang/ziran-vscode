@@ -76,6 +76,36 @@ async function run() {
   let observed;
   const { Preview } = require(path.join(extension.extensionPath, "src/preview.js"));
   const render = Preview.prototype.render;
+  if (mode === "manifest-preview") {
+    await until(() => extension.isActive, 30000, "workspace activation");
+    assert.equal(vscode.window.activeTextEditor, undefined);
+    let preview;
+    Preview.prototype.render = async function () {
+      preview = this;
+      return render.call(this);
+    };
+    try {
+      for (const command of ["ziran.preview", "ziran.refreshPreview"]) {
+        const revision = preview?.revision ?? 0;
+        await vscode.commands.executeCommand(command);
+        await until(
+          () => {
+            if (preview?.error) {
+              throw Error(preview.error);
+            }
+            return preview?.ready && preview.revision > revision;
+          },
+          300000,
+          command + " did not start the web runtime"
+        );
+        assert.equal(preview.source, entry);
+        assert.ok(preview.view.visible);
+      }
+    } finally {
+      Preview.prototype.render = render;
+    }
+    return;
+  }
   if (mode === "love-preview") {
     Preview.prototype.render = async function () {
       if (this.view && !this.probeListener) {

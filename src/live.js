@@ -40,7 +40,7 @@ function livePreview(editor, session) {
     (event) => {
       if (event instanceof ErrorEvent) {
         report(event.error || event.message);
-      } else if (event.target instanceof HTMLScriptElement) {
+      } else if (event.target instanceof HTMLScriptElement && !event.target.onerror) {
         report("Cannot load preview script: " + event.target.src);
       }
     },

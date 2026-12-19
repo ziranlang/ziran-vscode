@@ -21,7 +21,7 @@ mkdir -p "$ZIRAN_TEST_USER_DATA/User"
 node - "$ZIRAN_TEST_USER_DATA/User/settings.json" "$compiler" "${ZIRAN_TEST_EMCC-${EMCC-}}" <<'JS'
 const fs = require('node:fs');
 const [file, command, emcc] = process.argv.slice(2);
-fs.writeFileSync(file, JSON.stringify({ 'ziran.command': command, 'ziran.emcc': emcc }));
+fs.writeFileSync(file, JSON.stringify({ 'workbench.startupEditor': 'none', 'ziran.command': command, 'ziran.emcc': emcc }));
 JS
 
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS \

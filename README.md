@@ -107,6 +107,8 @@ Development: `npm ci`, `npm test` and `npm run package` build the extension.
 set `ZIRAN_TEST_ENTRY`, `ZIRAN_TEST_MODE`, `ZIRAN_TEST_COMPILER` and
 `ZIRAN_TEST_WORKSPACE` to select the scenario; set `ZIRAN_TEST_EMCC` to the
 Emscripten executable to exercise the same setting used by installed extensions.
+The `manifest-preview` mode opens a workspace with no editor and checks that
+the declared app reaches runtime readiness on both Preview and Refresh.
 The `love-preview` mode expects a Love entry drawing dark text on white (such
 as Voyki): it checks pixels read from the actual webview WebGL frame. The
 private display uses explicit software WebGL, and never changes the owner
