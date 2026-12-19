@@ -34,7 +34,9 @@ function parseManifest(text) {
       continue;
     }
     const value = scalar(pair[2]);
-    if (section === "package") {
+    if (section === "app" && pair[1] === "source" && value) {
+      manifest.entry = value;
+    } else if (section === "package" && !manifest.entry) {
       if (pair[1] === "entry" && value) {
         manifest.entry = value;
       }

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Module, { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
 import { test, after } from "node:test";
 
 const require = createRequire(import.meta.url),
@@ -123,12 +124,33 @@ after(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 test("activation exposes Ziran commands, its sidebar, and the ZX viewer", () => {
+  assert.ok(package_.activationEvents.includes("workspaceContains:ziran.toml"));
   assert.deepEqual(
     [...commands.keys()],
     ["ziran.preview", "ziran.refreshPreview", "ziran.build", "ziran.run"]
   );
   assert.ok(providers.has("ziran.preview"));
   assert.ok(providers.has("ziran.moduleViewer"));
+});
+test("WebKit preview errors retain the message and frames", () => {
+  const { livePreview } = require("../src/live.js");
+  const listeners = {};
+  const notice = {};
+  let report;
+  runInNewContext(`(${livePreview.toString()})(editor, "session")`, {
+    addEventListener: (name, listener) => (listeners[name] = listener),
+    document: { getElementById: () => notice },
+    editor: { postMessage: (message) => (report = message) },
+    Error
+  });
+  const reason = new Error("WebAssembly compilation failed");
+  reason.stack = "instantiate@index.js:42";
+  listeners.unhandledrejection({ reason });
+  assert.equal(
+    report.message,
+    "Error: WebAssembly compilation failed\ninstantiate@index.js:42"
+  );
+  assert.equal(notice.textContent, report.message);
 });
 test("direct TypeScript, Lua and C sources run without a manifest", async () => {
   const project = path.join(scratch, "project"),
@@ -174,6 +196,22 @@ test("manifest parsing keeps the package entry and named entries", () => {
     { label: "voyki", file: "/proj/main.lua" },
     { label: "core", file: "/proj/core/main.c" }
   ]);
+});
+test("workspace preview selects the app source without an editor or Android services", async () => {
+  const root = path.join(scratch, "habits");
+  mkdirSync(root);
+  const file = path.join(root, "ziran.toml");
+  writeFileSync(
+    file,
+    '[app]\nid = "habits"\nsource = "app.tsx"\n[entries.android]\n"alarms" = "ziran/host/alarms/service.json"\n'
+  );
+  writeFileSync(path.join(root, "app.tsx"), "export default ()=>{}");
+  manifestHits = { "**/ziran.toml": [{ fsPath: file }] };
+  try {
+    assert.equal(await sourceFor(undefined), path.join(root, "app.tsx"));
+  } finally {
+    manifestHits = {};
+  }
 });
 test("manifest projects preview their declared entries, asking when several exist", async () => {
   const multi = path.join(scratch, "multi");

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Activate on a root `ziran.toml` in RSCode and select the declared `[app]` source for workspace previews without an open editor. Ignore Android service entries.
+- Keep WebKit runtime error messages alongside stack frames in preview diagnostics.
+
 - Format diagnostic, preview and project helpers consistently; retain their existing behavior.
 
 - License the extension under BSD-3-Clause.

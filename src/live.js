@@ -21,9 +21,17 @@ function livePreview(editor, session) {
     }
     notice.textContent = message;
   }
+  function describe(error) {
+    if (!(error instanceof Error) || !error.stack) {
+      return String(error);
+    }
+    // WebKit stacks contain only frames. Keep the runtime failure visible.
+    return error.stack.includes(error.message)
+      ? error.stack
+      : `${error}\n${error.stack}`;
+  }
   function report(error) {
-    const message =
-      error instanceof Error ? error.stack || error.message : String(error);
+    const message = describe(error);
     show(message);
     editor.postMessage({ type: "runtime-error", session, message });
   }

@@ -23,6 +23,7 @@
     "onLanguage:typescriptreact",
     "onLanguage:lua",
     "onLanguage:c",
+    "workspaceContains:ziran.toml",
     "workspaceContains:**/ziran.toml",
     "workspaceContains:**/app.tsx",
     "onView:ziran.preview",
