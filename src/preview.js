@@ -7,6 +7,7 @@ const { collectDiagnostics, escapeHtml } = require("./diagnostics");
 const { FileDialogs } = require("./files/host");
 const { filePicker } = require("./files/webview");
 const { livePreview } = require("./live");
+const { consolePane } = require("./console");
 const { assetsDirectoryFor, manifestRootFor } = require("./project");
 const { entryDetails } = require("./entry-details");
 const REBUILD_PATTERN =
@@ -62,7 +63,9 @@ class Preview {
         if (!this.session || message?.session !== this.session) {
           return;
         }
-        if (message.type === "preview-ready") {
+        if (message.type === "preview-output") {
+          this.channel.appendLine(message.text);
+        } else if (message.type === "preview-ready") {
           this.ready = true;
           void this.reload();
         } else if (message.type === "preview-result" && message.id === this.sent?.id) {
@@ -143,7 +146,9 @@ class Preview {
       .replace(
         /<html\b[^>]*>/i,
         (tag) =>
-          `${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><style nonce="${nonce}">html,body{margin:0;padding:0}</style>${assets ? `<meta name="ziran-assets-base" content="${escapeHtml(assets)}">` : ""}`
+          `${tag}<base href="${escapeHtml(base)}"><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}"><style nonce="${nonce}">html,body{margin:0;padding:0}</style>${assets ? `<meta name="ziran-assets-base" content="${escapeHtml(assets)}">` : ""}` +
+          // Capture program output before any app script runs.
+          `<script nonce="${nonce}">window.ziranEditor=acquireVsCodeApi();(${consolePane.toString()})(window.ziranEditor,'${nonce}');</script>`
       )
       .replace(/<script\b/g, `<script nonce="${nonce}"`)
       .replace(
@@ -151,7 +156,7 @@ class Preview {
         (match, name) => `src="${escapeHtml(base + name + "?revision=" + revision)}"`
       );
     const report = `<script nonce="${nonce}">
-      const editor=acquireVsCodeApi();
+      const editor=window.ziranEditor;
       (${filePicker.toString()})(editor,'${nonce}');
       (${livePreview.toString()})(editor,'${nonce}');
     </script>`;

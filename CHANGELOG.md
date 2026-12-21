@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preview JavaScript, JSX, Python and Java entries like TypeScript, Lua and C: the editor play button, explorer action and activation cover all eight source types.
+- Show a program's standard output and error in a console pane under the preview and in the Ziran output channel, so console programs such as Hello World print visibly.
+
 - Activate on a root `ziran.toml` in RSCode and select the declared `[app]` source for workspace previews without an open editor. Ignore Android service entries.
 - Keep WebKit runtime error messages alongside stack frames in preview diagnostics.
 - Leave optional script failures to the app when it supplies an error handler.

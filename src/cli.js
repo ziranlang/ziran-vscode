@@ -6,7 +6,7 @@ const vscode = require("vscode");
 const { manifestFor, manifestEntries } = require("./project");
 const { compilerEnvironment } = require("./environment");
 
-const ENTRY_PATTERN = /\.(tsx?|lua|c)$/;
+const ENTRY_PATTERN = /\.(tsx?|jsx?|lua|py|java|c)$/;
 
 function executable(file) {
   try {
@@ -116,7 +116,7 @@ async function sourceFor(uri, { save = true } = {}) {
       const candidates = await entriesForWorkspace();
       if (!candidates.length) {
         throw Error(
-          "No Ziran app entry found. Open a TypeScript, Lua or C source, or add a ziran.toml project manifest."
+          "No Ziran app entry found. Open a TypeScript, JavaScript, Lua, Python, Java or C source, or add a ziran.toml project manifest."
         );
       }
       if (candidates.length === 1) {

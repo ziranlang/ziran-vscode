@@ -21,7 +21,11 @@
   "activationEvents": [
     "onLanguage:typescript",
     "onLanguage:typescriptreact",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
     "onLanguage:lua",
+    "onLanguage:python",
+    "onLanguage:java",
     "onLanguage:c",
     "workspaceContains:ziran.toml",
     "workspaceContains:**/ziran.toml",
@@ -100,14 +104,14 @@
       "editor/title": [
         {
           "command": "ziran.preview",
-          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .c)",
+          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .jsx || resourceExtname == .js || resourceExtname == .lua || resourceExtname == .py || resourceExtname == .java || resourceExtname == .c)",
           "group": "navigation@0"
         }
       ],
       "explorer/context": [
         {
           "command": "ziran.preview",
-          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .lua || resourceExtname == .c || resourceFilename == ziran.toml)",
+          "when": "resourceScheme == file && (resourceExtname == .tsx || resourceExtname == .ts || resourceExtname == .jsx || resourceExtname == .js || resourceExtname == .lua || resourceExtname == .py || resourceExtname == .java || resourceExtname == .c || resourceFilename == ziran.toml)",
           "group": "navigation"
         }
       ],

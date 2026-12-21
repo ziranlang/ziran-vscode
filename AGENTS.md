@@ -1,7 +1,7 @@
 # Ziran extension
 
-VS Code support for the replacement Ziran compiler. Apps use Lua, C, TypeScript
-or TSX frontends; reusable modules have C implementations and language-agnostic
+VS Code support for the replacement Ziran compiler. Apps use TypeScript, TSX,
+JavaScript, JSX, Lua, Python, Java or C frontends; reusable modules have C implementations and language-agnostic
 ZX identities. Never present interface filenames or TypeScript signatures as a
 module's implementation. Preview builds run `ziran build SOURCE --target web`
 and appear in the extension's own sidebar. No legacy compiler or source language.
