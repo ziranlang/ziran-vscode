@@ -4,7 +4,13 @@
 // a program's standard output and error to the page console; show both in a
 // pane under the app and send each line to the Ziran output channel.
 function consolePane(editor, session) {
-  const streams = { log: "stdout", info: "stdout", debug: "stdout", warn: "stderr", error: "stderr" };
+  const streams = {
+    log: "stdout",
+    info: "stdout",
+    debug: "stdout",
+    warn: "stderr",
+    error: "stderr"
+  };
   let pane;
   function append(stream, text) {
     if (!pane) {
